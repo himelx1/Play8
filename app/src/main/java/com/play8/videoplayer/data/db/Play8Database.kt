@@ -56,9 +56,15 @@ data class VaultItemEntity(
     val addedAt: Long
 )
 
+@Entity(tableName = "stream_history")
+data class StreamHistoryEntity(
+    @PrimaryKey val url: String,
+    val label: String,
+    val addedAt: Long
+)
+
 @Dao
 interface Play8Dao {
-    // History / Continue Watching
     @Query("SELECT * FROM playback_history ORDER BY lastPlayedAt DESC LIMIT 20")
     fun observeHistory(): Flow<List<PlaybackHistoryEntity>>
 
@@ -68,7 +74,9 @@ interface Play8Dao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHistory(entry: PlaybackHistoryEntity)
 
-    // Favorites
+    @Query("DELETE FROM playback_history")
+    suspend fun clearHistory()
+
     @Query("SELECT * FROM favorites ORDER BY addedAt DESC")
     fun observeFavorites(): Flow<List<FavoriteEntity>>
 
@@ -78,7 +86,6 @@ interface Play8Dao {
     @Query("DELETE FROM favorites WHERE uriString = :uri")
     suspend fun removeFavorite(uri: String)
 
-    // Playlists
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun observePlaylists(): Flow<List<PlaylistEntity>>
 
@@ -87,9 +94,6 @@ interface Play8Dao {
 
     @Delete
     suspend fun deletePlaylist(playlist: PlaylistEntity)
-
-    @Query("SELECT * FROM playlist_items WHERE playlistId = :playlistId ORDER BY addedAt ASC")
-    fun observePlaylistItems(playlistId: Long): Flow<List<PlaylistItemEntity>>
 
     @Query("SELECT * FROM playlist_items")
     fun observeAllPlaylistItems(): Flow<List<PlaylistItemEntity>>
@@ -100,7 +104,6 @@ interface Play8Dao {
     @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND uriString = :uri")
     suspend fun removeFromPlaylist(playlistId: Long, uri: String)
 
-    // Private Vault
     @Query("SELECT * FROM vault_items ORDER BY addedAt DESC")
     fun observeVaultItems(): Flow<List<VaultItemEntity>>
 
@@ -109,6 +112,15 @@ interface Play8Dao {
 
     @Delete
     suspend fun deleteVaultItem(item: VaultItemEntity)
+
+    @Query("SELECT * FROM stream_history ORDER BY addedAt DESC LIMIT 20")
+    fun observeStreamHistory(): Flow<List<StreamHistoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStreamHistory(item: StreamHistoryEntity)
+
+    @Query("DELETE FROM stream_history WHERE url = :url")
+    suspend fun deleteStreamHistory(url: String)
 }
 
 @Database(
@@ -117,9 +129,10 @@ interface Play8Dao {
         FavoriteEntity::class,
         PlaylistEntity::class,
         PlaylistItemEntity::class,
-        VaultItemEntity::class
+        VaultItemEntity::class,
+        StreamHistoryEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class Play8Database : RoomDatabase() {

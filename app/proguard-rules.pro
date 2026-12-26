@@ -1,2 +1,8 @@
-# Play8 ProGuard rules
 -keep class com.play8.videoplayer.data.db.** { *; }
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+-keep class androidx.room.** { *; }
+-keep class coil.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class androidx.biometric.** { *; }

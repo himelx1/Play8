@@ -63,11 +63,7 @@ class VideoRepository(
                 val dateAdded = cursor.getLong(dateCol)
                 val bucket = cursor.getString(bucketCol) ?: File(path).parentFile?.name ?: "Internal"
                 val folderPath = File(path).parent ?: bucket
-                val uri = ContentUris.withAppendedId(
-                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    id
-                )
-                val sidecarSub = findSidecarSubtitle(path)
+                val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
 
                 result.add(
                     VideoItem(
@@ -82,7 +78,7 @@ class VideoRepository(
                         width = width,
                         height = height,
                         dateAddedSec = dateAdded,
-                        subtitleUriString = sidecarSub
+                        subtitleUriString = findSidecarSubtitle(path)
                     )
                 )
             }
@@ -107,8 +103,7 @@ class VideoRepository(
         val videoFile = File(videoPath)
         val parent = videoFile.parentFile ?: return null
         val baseName = videoFile.nameWithoutExtension
-        val extensions = listOf("srt", "ass", "vtt")
-        for (ext in extensions) {
+        for (ext in listOf("srt", "ass", "vtt")) {
             val candidate = File(parent, "$baseName.$ext")
             if (candidate.exists() && candidate.canRead()) {
                 return Uri.fromFile(candidate).toString()
@@ -123,9 +118,7 @@ class VideoRepository(
             val ext = video.title.substringAfterLast('.', "mp4")
             val destFile = File(vaultDir, "${UUID.randomUUID()}.$ext")
             context.contentResolver.openInputStream(srcUri)?.use { input ->
-                destFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+                destFile.outputStream().use { output -> input.copyTo(output) }
             } ?: return@withContext false
 
             db.dao().insertVaultItem(

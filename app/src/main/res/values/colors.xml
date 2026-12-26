@@ -1,5 +1,5 @@
 <resources>
-    <color name="play8_bg">#060A0F</color>
-    <color name="play8_cyan">#00E5FF</color>
-    <color name="play8_teal">#1DE9B6</color>
+    <color name="play8_bg">#000000</color>
+    <color name="play8_green">#22C55E</color>
+    <color name="play8_green_bright">#00E676</color>
 </resources>

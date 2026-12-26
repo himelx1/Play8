@@ -37,19 +37,36 @@ enum class AspectRatioMode(val label: String) {
 
 enum class SortOption(val label: String) {
     DATE_DESC("Newest"),
-    NAME_ASC("Name A–Z"),
+    NAME_ASC("A–Z"),
     DURATION_DESC("Longest"),
     SIZE_DESC("Largest")
+}
+
+enum class LoopMode(val label: String) {
+    OFF("Off"),
+    ALL("Loop All"),
+    ONE("Loop 1")
 }
 
 data class SubtitleStyle(
     val fontSizeSp: Float = 18f,
     val textColorArgb: Long = 0xFFFFFFFF,
-    val bgAlpha: Float = 0.45f,
-    val bottomPaddingDp: Float = 42f,
+    val bgAlpha: Float = 0.55f,
+    val bottomPaddingDp: Float = 44f,
     val syncDelayMs: Long = 0L
 ) {
     val composeColor: Color get() = Color(textColorArgb)
+}
+
+sealed class AppRoute {
+    data object Home : AppRoute()
+    data object Settings : AppRoute()
+    data object SubtitlesSettings : AppRoute()
+    data object StreamPage : AppRoute()
+    data class FolderDetail(val folderPath: String) : AppRoute()
+    data class PlaylistDetail(val playlistId: Long, val name: String) : AppRoute()
+    data object VideoPlayer : AppRoute()
+    data object AudioPlayer : AppRoute()
 }
 
 fun formatDuration(ms: Long): String {

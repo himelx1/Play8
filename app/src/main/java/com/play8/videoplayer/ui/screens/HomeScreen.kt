@@ -1,6 +1,7 @@
 package com.play8.videoplayer.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,44 +9,40 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -73,13 +69,19 @@ import com.play8.videoplayer.data.model.VideoFolder
 import com.play8.videoplayer.data.model.VideoItem
 import com.play8.videoplayer.data.model.formatDuration
 import com.play8.videoplayer.data.model.formatFileSize
-import com.play8.videoplayer.ui.components.GlassCard
-import com.play8.videoplayer.ui.components.GlassIconButton
-import com.play8.videoplayer.ui.components.GlassPill
-import com.play8.videoplayer.ui.theme.Play8Background
-import com.play8.videoplayer.ui.theme.Play8Cyan
-import com.play8.videoplayer.ui.theme.Play8GlassStrong
-import com.play8.videoplayer.ui.theme.Play8Teal
+import com.play8.videoplayer.ui.components.DarkCard
+import com.play8.videoplayer.ui.components.FilterPill
+import com.play8.videoplayer.ui.components.FloatingGlassNavBar
+import com.play8.videoplayer.ui.components.FloatingTabItem
+import com.play8.videoplayer.ui.components.GlassCircleButton
+import com.play8.videoplayer.ui.components.GreenActionPill
+import com.play8.videoplayer.ui.components.MiniNowPlayingBar
+import com.play8.videoplayer.ui.components.Play8Icons
+import com.play8.videoplayer.ui.components.VideoSkeletonRow
+import com.play8.videoplayer.ui.theme.Play8Black
+import com.play8.videoplayer.ui.theme.Play8Green
+import com.play8.videoplayer.ui.theme.Play8GreenDeep
+import com.play8.videoplayer.ui.theme.Play8Surface
 import com.play8.videoplayer.ui.theme.Play8TextPrimary
 import com.play8.videoplayer.ui.theme.Play8TextSecondary
 import com.play8.videoplayer.ui.viewmodel.MainViewModel
@@ -89,7 +91,12 @@ fun HomeScreen(
     viewModel: MainViewModel,
     hasStoragePermission: Boolean,
     onRequestPermission: () -> Unit,
-    onPlayVideo: (VideoItem) -> Unit
+    onPlayQueue: (List<VideoItem>, Int, Boolean) -> Unit,
+    onOpenAudio: () -> Unit,
+    onOpenFolder: (VideoFolder) -> Unit,
+    onOpenPlaylist: (PlaylistEntity) -> Unit,
+    onOpenStreamPage: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val videos by viewModel.videos.collectAsState()
     val folders by viewModel.folders.collectAsState()
@@ -99,183 +106,140 @@ fun HomeScreen(
     val playlistItems by viewModel.playlistItems.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val sortOption by viewModel.sortOption.collectAsState()
+    val isGridMode by viewModel.isGridMode.collectAsState()
+    val isScanning by viewModel.isScanning.collectAsState()
+    val currentVideo by viewModel.currentVideo.collectAsState()
+    val isPlaying by viewModel.isPlaying.collectAsState()
 
     var currentTab by remember { mutableIntStateOf(0) }
     var searchVisible by remember { mutableStateOf(false) }
-    var streamDialogVisible by remember { mutableStateOf(false) }
-    var selectedFolder by remember { mutableStateOf<VideoFolder?>(null) }
     var playlistPickerVideo by remember { mutableStateOf<VideoItem?>(null) }
 
     val favoriteUris = remember(favorites) { favorites.map { it.uriString }.toSet() }
+    val tabs = remember {
+        listOf(
+            FloatingTabItem(0, "Videos", Play8Icons.VideoLib),
+            FloatingTabItem(1, "Folders", Play8Icons.Folder),
+            FloatingTabItem(2, "Library", Play8Icons.Playlist),
+            FloatingTabItem(3, "Vault", Icons.Default.Lock)
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF0A1B2A),
-                        Play8Background,
-                        Color(0xFF04070B)
-                    )
-                )
-            )
+            .background(Play8Black)
+            .windowInsetsPadding(WindowInsets.statusBars)
     ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (selectedFolder != null && currentTab == 1) {
-                                GlassIconButton(
-                                    icon = Icons.Default.ArrowBack,
-                                    contentDescription = "Back",
-                                    onClick = { selectedFolder = null },
-                                    size = 36.dp
-                                )
-                                Spacer(Modifier.width(10.dp))
-                            }
-                            Text(
-                                text = when {
-                                    currentTab == 1 && selectedFolder != null -> selectedFolder!!.name
-                                    currentTab == 1 -> "Folders"
-                                    currentTab == 2 -> "Playlists"
-                                    currentTab == 3 -> "Vault"
-                                    else -> "Play8"
-                                },
-                                color = Play8TextPrimary,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassIconButton(
-                                icon = Icons.Default.Link,
-                                contentDescription = "Open stream URL",
-                                onClick = { streamDialogVisible = true },
-                                size = 38.dp
-                            )
-                            GlassIconButton(
-                                icon = if (searchVisible) Icons.Default.Close else Icons.Default.Search,
-                                contentDescription = "Search",
-                                onClick = {
-                                    searchVisible = !searchVisible
-                                    if (!searchVisible) viewModel.setSearchQuery("")
-                                },
-                                active = searchVisible,
-                                size = 38.dp
-                            )
-                            GlassIconButton(
-                                icon = Icons.Default.Refresh,
-                                contentDescription = "Refresh",
-                                onClick = { viewModel.refreshVideos() },
-                                size = 38.dp
-                            )
-                        }
-                    }
-
-                    if (searchVisible) {
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = viewModel::setSearchQuery,
-                            placeholder = { Text("Search videos or folders…", color = Play8TextSecondary) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Play8Cyan,
-                                unfocusedBorderColor = Color(0x33FFFFFF),
-                                focusedTextColor = Play8TextPrimary,
-                                unfocusedTextColor = Play8TextPrimary,
-                                focusedContainerColor = Color(0x550F1E2C),
-                                unfocusedContainerColor = Color(0x440B1620)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            },
-            bottomBar = {
-                NavigationBar(
-                    containerColor = Play8GlassStrong,
-                    contentColor = Play8TextPrimary
-                ) {
-                    val items = listOf(
-                        Triple(0, "Videos", Icons.Default.VideoLibrary),
-                        Triple(1, "Folders", Icons.Default.Folder),
-                        Triple(2, "Playlists", Icons.Default.PlaylistPlay),
-                        Triple(3, "Vault", Icons.Default.Lock)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Crisp Top Header (never overlaps status bar!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = when (currentTab) {
+                        1 -> "Folders"
+                        2 -> "Library"
+                        3 -> "Vault"
+                        else -> "Play8"
+                    },
+                    color = Play8TextPrimary,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.8).sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassCircleButton(
+                        icon = Play8Icons.Link,
+                        contentDescription = "Network Stream",
+                        onClick = onOpenStreamPage,
+                        size = 38.dp
                     )
-                    items.forEach { (idx, label, icon) ->
-                        NavigationBarItem(
-                            selected = currentTab == idx,
-                            onClick = {
-                                currentTab = idx
-                                if (idx != 1) selectedFolder = null
-                            },
-                            icon = { Icon(icon, contentDescription = label) },
-                            label = { Text(label, fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Play8Cyan,
-                                selectedTextColor = Play8Cyan,
-                                indicatorColor = Play8Cyan.copy(alpha = 0.16f),
-                                unselectedIconColor = Play8TextSecondary,
-                                unselectedTextColor = Play8TextSecondary
-                            )
-                        )
-                    }
+                    GlassCircleButton(
+                        icon = if (searchVisible) Icons.Default.Close else Icons.Default.Search,
+                        contentDescription = "Search",
+                        active = searchVisible,
+                        onClick = {
+                            searchVisible = !searchVisible
+                            if (!searchVisible) viewModel.setSearchQuery("")
+                        },
+                        size = 38.dp
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Default.Settings,
+                        contentDescription = "Settings",
+                        onClick = onOpenSettings,
+                        size = 38.dp
+                    )
                 }
             }
-        ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
+
+            if (searchVisible) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = viewModel::setSearchQuery,
+                    placeholder = { Text("Search videos or folders…", color = Play8TextSecondary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Play8Green,
+                        unfocusedBorderColor = Color(0x22FFFFFF),
+                        focusedTextColor = Play8TextPrimary,
+                        unfocusedTextColor = Play8TextPrimary,
+                        focusedContainerColor = Play8Surface,
+                        unfocusedContainerColor = Play8Surface
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .padding(bottom = 10.dp)
+                )
+            }
+
+            // Tab body
+            Box(modifier = Modifier.weight(1f)) {
                 when (currentTab) {
                     0 -> {
                         if (!hasStoragePermission) {
-                            PermissionPrompt(onRequestPermission = onRequestPermission)
+                            PermissionCard(onRequestPermission = onRequestPermission)
                         } else {
-                            VideosTab(
+                            VideosTabContent(
                                 videos = videos,
                                 history = history,
                                 sortOption = sortOption,
+                                isGridMode = isGridMode,
+                                isScanning = isScanning,
                                 favoriteUris = favoriteUris,
                                 onSortChange = viewModel::setSortOption,
-                                onPlay = onPlayVideo,
+                                onToggleGrid = viewModel::toggleGridMode,
+                                onRefresh = viewModel::refreshVideos,
+                                onPlayIndex = { idx -> onPlayQueue(videos, idx, false) },
+                                onShuffleAll = { onPlayQueue(videos, 0, true) },
                                 onResume = { entry ->
                                     val found = videos.firstOrNull { it.uriString == entry.uriString }
-                                    onPlayVideo(
-                                        found ?: VideoItem(
-                                            id = entry.uriString.hashCode().toLong(),
-                                            title = entry.title,
-                                            uriString = entry.uriString,
-                                            path = "",
-                                            folderName = if (entry.isNetworkStream) "Stream" else "Recent",
-                                            folderPath = "",
-                                            durationMs = entry.durationMs,
-                                            sizeBytes = 0L,
-                                            width = 0,
-                                            height = 0,
-                                            dateAddedSec = entry.lastPlayedAt / 1000L,
-                                            isNetworkStream = entry.isNetworkStream
-                                        )
+                                    val target = found ?: VideoItem(
+                                        id = entry.uriString.hashCode().toLong(),
+                                        title = entry.title,
+                                        uriString = entry.uriString,
+                                        path = "",
+                                        folderName = if (entry.isNetworkStream) "Stream" else "Recent",
+                                        folderPath = "",
+                                        durationMs = entry.durationMs,
+                                        sizeBytes = 0L,
+                                        width = 0,
+                                        height = 0,
+                                        dateAddedSec = entry.lastPlayedAt / 1000L,
+                                        isNetworkStream = entry.isNetworkStream
                                     )
+                                    val idx = videos.indexOfFirst { it.uriString == target.uriString }
+                                    if (idx >= 0) onPlayQueue(videos, idx, false)
+                                    else onPlayQueue(listOf(target), 0, false)
                                 },
-                                onToggleFavorite = { video ->
-                                    viewModel.toggleFavorite(video, video.uriString in favoriteUris)
-                                },
+                                onToggleFavorite = { v -> viewModel.toggleFavorite(v, v.uriString in favoriteUris) },
                                 onAddToPlaylist = { playlistPickerVideo = it },
                                 onMoveToVault = { viewModel.moveVideoToVault(it) }
                             )
@@ -284,67 +248,70 @@ fun HomeScreen(
 
                     1 -> {
                         if (!hasStoragePermission) {
-                            PermissionPrompt(onRequestPermission = onRequestPermission)
-                        } else if (selectedFolder == null) {
-                            FoldersTab(folders = folders, onSelect = { selectedFolder = it })
+                            PermissionCard(onRequestPermission = onRequestPermission)
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(16.dp),
+                                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 140.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(selectedFolder!!.videos, key = { it.id }) { video ->
-                                    VideoRowCard(
-                                        video = video,
-                                        isFavorite = video.uriString in favoriteUris,
-                                        onPlay = { onPlayVideo(video) },
-                                        onToggleFavorite = {
-                                            viewModel.toggleFavorite(video, video.uriString in favoriteUris)
-                                        },
-                                        onAddToPlaylist = { playlistPickerVideo = video },
-                                        onMoveToVault = { viewModel.moveVideoToVault(video) }
-                                    )
+                                items(folders, key = { it.path }) { folder ->
+                                    FolderRow(folder = folder, onClick = { onOpenFolder(folder) })
                                 }
                             }
                         }
                     }
 
                     2 -> {
-                        PlaylistsTab(
+                        LibraryTabContent(
+                            favorites = favorites,
                             playlists = playlists,
                             playlistItems = playlistItems,
-                            favorites = favorites,
                             allVideos = videos,
                             onCreatePlaylist = viewModel::createPlaylist,
                             onDeletePlaylist = viewModel::deletePlaylist,
-                            onPlay = onPlayVideo
+                            onOpenPlaylist = onOpenPlaylist,
+                            onPlayVideo = { v -> onPlayQueue(listOf(v), 0, false) }
                         )
                     }
 
-                    3 -> {
-                        VaultScreen(viewModel = viewModel, onPlayVideo = onPlayVideo)
-                    }
+                    3 -> VaultScreen(
+                        viewModel = viewModel,
+                        onPlayVideo = { v -> onPlayQueue(listOf(v), 0, false) }
+                    )
                 }
             }
         }
-    }
 
-    if (streamDialogVisible) {
-        StreamUrlDialog(
-            onDismiss = { streamDialogVisible = false },
-            onPlayUrl = { url ->
-                streamDialogVisible = false
-                onPlayVideo(viewModel.buildNetworkVideoItem(url))
+        // Bottom floating Mini-player + Glassmorphic Pill Nav Bar
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            currentVideo?.let { active ->
+                MiniNowPlayingBar(
+                    title = active.title,
+                    isPlaying = isPlaying,
+                    onPlayPause = { viewModel.togglePlayPause() },
+                    onOpenAudio = onOpenAudio
+                )
             }
-        )
+            FloatingGlassNavBar(
+                tabs = tabs,
+                selectedIndex = currentTab,
+                onSelect = { currentTab = it }
+            )
+        }
     }
 
     playlistPickerVideo?.let { video ->
         AddToPlaylistDialog(
             playlists = playlists,
             onDismiss = { playlistPickerVideo = null },
-            onCreate = { name -> viewModel.createPlaylist(name) },
-            onPick = { playlist ->
-                viewModel.addVideoToPlaylist(playlist.id, video)
+            onCreate = viewModel::createPlaylist,
+            onPick = { pl ->
+                viewModel.addVideoToPlaylist(pl.id, video)
                 playlistPickerVideo = null
             }
         )
@@ -352,99 +319,147 @@ fun HomeScreen(
 }
 
 @Composable
-private fun PermissionPrompt(onRequestPermission: () -> Unit) {
+private fun PermissionCard(onRequestPermission: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        GlassCard(modifier = Modifier.padding(28.dp)) {
+        DarkCard(modifier = Modifier.padding(28.dp), cornerRadius = 22.dp) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.padding(26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    Icons.Default.VideoLibrary,
-                    contentDescription = null,
-                    tint = Play8Cyan,
-                    modifier = Modifier.size(44.dp)
-                )
-                Spacer(Modifier.height(12.dp))
-                Text("Allow Video Access", color = Play8TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Play8GreenDeep),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Play8Icons.VideoLib, contentDescription = null, tint = Play8Green, modifier = Modifier.size(30.dp))
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("Allow Video Access", color = Play8TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "Play8 needs permission to scan and play videos stored on your phone.",
-                    color = Play8TextSecondary,
-                    fontSize = 13.sp
-                )
-                Spacer(Modifier.height(16.dp))
-                GlassPill(text = "Grant Permission", selected = true, onClick = onRequestPermission)
+                Text("Play8 needs permission to load local videos and thumbnails.", color = Play8TextSecondary, fontSize = 13.sp)
+                Spacer(Modifier.height(18.dp))
+                GreenActionPill(text = "Allow Access", onClick = onRequestPermission)
             }
         }
     }
 }
 
 @Composable
-private fun VideosTab(
+private fun VideosTabContent(
     videos: List<VideoItem>,
     history: List<PlaybackHistoryEntity>,
     sortOption: SortOption,
+    isGridMode: Boolean,
+    isScanning: Boolean,
     favoriteUris: Set<String>,
     onSortChange: (SortOption) -> Unit,
-    onPlay: (VideoItem) -> Unit,
+    onToggleGrid: () -> Unit,
+    onRefresh: () -> Unit,
+    onPlayIndex: (Int) -> Unit,
+    onShuffleAll: () -> Unit,
     onResume: (PlaybackHistoryEntity) -> Unit,
     onToggleFavorite: (VideoItem) -> Unit,
     onAddToPlaylist: (VideoItem) -> Unit,
     onMoveToVault: (VideoItem) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 150.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (history.isNotEmpty()) {
             item {
-                Text(
-                    "Continue Watching",
-                    color = Play8TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Continue Watching", color = Play8TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("${history.size} recent", color = Play8TextSecondary, fontSize = 12.sp)
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(history, key = { it.uriString }) { entry ->
-                        ContinueWatchingCard(entry = entry, onClick = { onResume(entry) })
+                        ContinueWatchingTile(entry = entry, onClick = { onResume(entry) })
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
 
+        // Filter pills + Grid/List switch + Shuffle
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SortOption.entries) { option ->
-                    GlassPill(
-                        text = option.label,
-                        selected = sortOption == option,
-                        onClick = { onSortChange(option) }
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(SortOption.entries) { opt ->
+                        FilterPill(
+                            text = opt.label,
+                            selected = sortOption == opt,
+                            onClick = { onSortChange(opt) }
+                        )
+                    }
                 }
+                Spacer(Modifier.width(8.dp))
+                GlassCircleButton(
+                    icon = if (isGridMode) Play8Icons.ListRows else Play8Icons.Grid,
+                    contentDescription = "Switch layout",
+                    onClick = onToggleGrid,
+                    size = 36.dp,
+                    iconSize = 18.dp
+                )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
+            if (videos.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("All Videos (${videos.size})", color = Play8TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GreenActionPill(text = "Shuffle", icon = Play8Icons.Shuffle, onClick = onShuffleAll)
+                        GlassCircleButton(icon = Icons.Default.Refresh, contentDescription = "Refresh", onClick = onRefresh, size = 36.dp, iconSize = 18.dp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
         }
 
-        if (videos.isEmpty()) {
+        if (isScanning && videos.isEmpty()) {
+            items(6) { VideoSkeletonRow() }
+        } else if (videos.isEmpty()) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                     Text("No videos found on device.", color = Play8TextSecondary)
                 }
             }
+        } else if (isGridMode) {
+            val chunked = videos.withIndex().chunked(2)
+            items(chunked) { pair ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { indexed ->
+                        VideoGridTile(
+                            video = indexed.value,
+                            modifier = Modifier.weight(1f),
+                            onPlay = { onPlayIndex(indexed.index) }
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         } else {
-            items(videos, key = { it.id }) { video ->
-                VideoRowCard(
+            itemsIndexed(videos, key = { _, v -> v.id }) { idx, video ->
+                CleanVideoRow(
                     video = video,
                     isFavorite = video.uriString in favoriteUris,
-                    onPlay = { onPlay(video) },
+                    onPlay = { onPlayIndex(idx) },
                     onToggleFavorite = { onToggleFavorite(video) },
                     onAddToPlaylist = { onAddToPlaylist(video) },
                     onMoveToVault = { onMoveToVault(video) }
@@ -455,70 +470,57 @@ private fun VideosTab(
 }
 
 @Composable
-private fun ContinueWatchingCard(entry: PlaybackHistoryEntity, onClick: () -> Unit) {
-    val progress = if (entry.durationMs > 0L) {
-        (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
-    GlassCard(
-        modifier = Modifier.width(190.dp),
-        cornerRadius = 16.dp,
-        onClick = onClick
+private fun ContinueWatchingTile(entry: PlaybackHistoryEntity, onClick: () -> Unit) {
+    val progress = if (entry.durationMs > 0L) (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    Column(
+        modifier = Modifier
+            .width(166.dp)
+            .clickable { onClick() }
     ) {
-        Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(98.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Play8Surface)
+        ) {
+            AsyncImage(
+                model = entry.uriString,
+                contentDescription = entry.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(102.dp)
-                    .background(Color(0xFF0E1D2B))
+                    .align(Alignment.BottomStart)
+                    .padding(7.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xC0000000))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
-                AsyncImage(
-                    model = entry.uriString,
-                    contentDescription = entry.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0x99000000)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Play8Cyan)
-                }
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(3.dp),
-                    color = Play8Cyan,
-                    trackColor = Color(0x44FFFFFF)
-                )
+                Text(formatDuration(entry.positionMs), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
-            Column(modifier = Modifier.padding(10.dp)) {
-                Text(
-                    text = entry.title,
-                    color = Play8TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${formatDuration(entry.positionMs)} / ${formatDuration(entry.durationMs)}",
-                    color = Play8TextSecondary,
-                    fontSize = 11.sp
-                )
-            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
+                color = Play8Green,
+                trackColor = Color(0x44FFFFFF)
+            )
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = entry.title,
+            color = Play8TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun VideoRowCard(
+fun CleanVideoRow(
     video: VideoItem,
     isFavorite: Boolean,
     onPlay: () -> Unit,
@@ -528,174 +530,189 @@ private fun VideoRowCard(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        onClick = onPlay
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onPlay() }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
+            modifier = Modifier
+                .size(width = 86.dp, height = 60.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Play8Surface)
+        ) {
+            AsyncImage(
+                model = video.uriString,
+                contentDescription = video.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (video.durationMs > 0L) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xC6000000))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                    Text(formatDuration(video.durationMs), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = video.title,
+                color = Play8TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            val res = if (video.height > 0) "${video.height}p • " else ""
+            Text(
+                text = "$res${formatFileSize(video.sizeBytes)} • ${video.folderName}",
+                color = Play8TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = "Options",
+                tint = Play8TextSecondary,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clickable { menuExpanded = true }
+                    .padding(6.dp)
+            )
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                modifier = Modifier.background(Color(0xFF1A1E1C))
+            ) {
+                DropdownMenuItem(
+                    text = { Text(if (isFavorite) "Remove Favorite" else "Add to Favorites", color = Color.White) },
+                    leadingIcon = {
+                        Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = null, tint = Play8Green)
+                    },
+                    onClick = { menuExpanded = false; onToggleFavorite() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Add to Playlist", color = Color.White) },
+                    leadingIcon = { Icon(Play8Icons.Playlist, contentDescription = null, tint = Play8Green) },
+                    onClick = { menuExpanded = false; onAddToPlaylist() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Copy to Vault", color = Color.White) },
+                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = Play8Green) },
+                    onClick = { menuExpanded = false; onMoveToVault() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoGridTile(
+    video: VideoItem,
+    modifier: Modifier = Modifier,
+    onPlay: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onPlay() }
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .height(106.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Play8Surface)
         ) {
+            AsyncImage(
+                model = video.uriString,
+                contentDescription = video.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (video.durationMs > 0L) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xC6000000))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(formatDuration(video.durationMs), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = video.title,
+            color = Play8TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "${formatFileSize(video.sizeBytes)} • ${video.folderName}",
+            color = Play8TextSecondary,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun FolderRow(folder: VideoFolder, onClick: () -> Unit) {
+    DarkCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 16.dp, onClick = onClick) {
+        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .width(116.dp)
-                    .height(68.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF0E1D2B))
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Play8GreenDeep),
+                contentAlignment = Alignment.Center
             ) {
-                AsyncImage(
-                    model = video.uriString,
-                    contentDescription = video.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (video.durationMs > 0L) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(5.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xBB000000))
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            formatDuration(video.durationMs),
-                            color = Color.White,
-                            fontSize = 10.sp
-                        )
-                    }
-                }
+                Icon(Play8Icons.Folder, contentDescription = null, tint = Play8Green, modifier = Modifier.size(24.dp))
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = video.title,
-                    color = Play8TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                val res = if (video.height > 0) "${video.height}p • " else ""
-                Text(
-                    text = "$res${formatFileSize(video.sizeBytes)} • ${video.folderName}",
-                    color = Play8TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options",
-                    tint = Play8TextSecondary,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clickable { menuExpanded = true }
-                        .padding(4.dp)
-                )
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    modifier = Modifier.background(Color(0xFF102030))
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(if (isFavorite) "Remove Favorite" else "Add to Favorites", color = Play8TextPrimary) },
-                        leadingIcon = {
-                            Icon(
-                                if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = null,
-                                tint = Play8Cyan
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onToggleFavorite()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Add to Playlist", color = Play8TextPrimary) },
-                        leadingIcon = { Icon(Icons.Default.PlaylistPlay, contentDescription = null, tint = Play8Teal) },
-                        onClick = {
-                            menuExpanded = false
-                            onAddToPlaylist()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Copy to Private Vault", color = Play8TextPrimary) },
-                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = Play8Cyan) },
-                        onClick = {
-                            menuExpanded = false
-                            onMoveToVault()
-                        }
-                    )
-                }
+                Text(folder.name, color = Play8TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("${folder.count} videos • ${formatFileSize(folder.totalSizeBytes)}", color = Play8TextSecondary, fontSize = 12.sp)
             }
         }
     }
 }
 
 @Composable
-private fun FoldersTab(folders: List<VideoFolder>, onSelect: (VideoFolder) -> Unit) {
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        items(folders, key = { it.path }) { folder ->
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 16.dp,
-                onClick = { onSelect(folder) }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Play8Cyan.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Folder, contentDescription = null, tint = Play8Cyan)
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(folder.name, color = Play8TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${folder.count} videos • ${formatFileSize(folder.totalSizeBytes)}",
-                            color = Play8TextSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlaylistsTab(
+private fun LibraryTabContent(
+    favorites: List<com.play8.videoplayer.data.db.FavoriteEntity>,
     playlists: List<PlaylistEntity>,
     playlistItems: List<com.play8.videoplayer.data.db.PlaylistItemEntity>,
-    favorites: List<com.play8.videoplayer.data.db.FavoriteEntity>,
     allVideos: List<VideoItem>,
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (PlaylistEntity) -> Unit,
-    onPlay: (VideoItem) -> Unit
+    onOpenPlaylist: (PlaylistEntity) -> Unit,
+    onPlayVideo: (VideoItem) -> Unit
 ) {
     var createDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 150.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -704,106 +721,64 @@ private fun PlaylistsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Favorites (${favorites.size})", color = Play8TextPrimary, fontWeight = FontWeight.SemiBold)
-                GlassPill(text = "+ New Playlist", selected = true, onClick = { createDialog = true })
+                Text("Playlists", color = Play8TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                GreenActionPill(text = "New", icon = Icons.Default.Add, onClick = { createDialog = true })
             }
         }
 
-        if (favorites.isNotEmpty()) {
-            items(favorites, key = { it.uriString }) { fav ->
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        val video = allVideos.firstOrNull { it.uriString == fav.uriString }
-                        onPlay(
-                            video ?: VideoItem(
-                                id = fav.uriString.hashCode().toLong(),
-                                title = fav.title,
-                                uriString = fav.uriString,
-                                path = "",
-                                folderName = "Favorites",
-                                folderPath = "",
-                                durationMs = 0L,
-                                sizeBytes = 0L,
-                                width = 0,
-                                height = 0,
-                                dateAddedSec = fav.addedAt / 1000L
-                            )
-                        )
-                    }
+        items(playlists, key = { it.id }) { pl ->
+            val count = playlistItems.count { it.playlistId == pl.id }
+            DarkCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 16.dp, onClick = { onOpenPlaylist(pl) }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Favorite, contentDescription = null, tint = Play8Cyan)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Play8GreenDeep),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Play8Icons.Playlist, contentDescription = null, tint = Play8Green)
+                        }
                         Spacer(Modifier.width(12.dp))
-                        Text(fav.title, color = Play8TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Column {
+                            Text(pl.name, color = Play8TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("$count item(s)", color = Play8TextSecondary, fontSize = 12.sp)
+                        }
                     }
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Delete",
+                        tint = Play8TextSecondary,
+                        modifier = Modifier.clickable { onDeletePlaylist(pl) }.padding(6.dp)
+                    )
                 }
             }
         }
 
         item {
             Spacer(Modifier.height(6.dp))
-            Text("Custom Playlists (${playlists.size})", color = Play8TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text("Favorites (${favorites.size})", color = Play8TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
 
-        items(playlists, key = { it.id }) { pl ->
-            val itemsInPl = playlistItems.filter { it.playlistId == pl.id }
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.PlaylistPlay, contentDescription = null, tint = Play8Teal)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "${pl.name} (${itemsInPl.size})",
-                                color = Play8TextPrimary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Delete playlist",
-                            tint = Play8TextSecondary,
-                            modifier = Modifier.clickable { onDeletePlaylist(pl) }
+        items(favorites, key = { it.uriString }) { fav ->
+            val match = allVideos.firstOrNull { it.uriString == fav.uriString }
+            DarkCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    onPlayVideo(
+                        match ?: VideoItem(
+                            fav.uriString.hashCode().toLong(), fav.title, fav.uriString, "",
+                            "Favorites", "", 0L, 0L, 0, 0, fav.addedAt / 1000L
                         )
-                    }
-                    itemsInPl.take(5).forEach { entry ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "• ${entry.title}",
-                            color = Play8TextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val v = allVideos.firstOrNull { it.uriString == entry.uriString }
-                                    onPlay(
-                                        v ?: VideoItem(
-                                            id = entry.uriString.hashCode().toLong(),
-                                            title = entry.title,
-                                            uriString = entry.uriString,
-                                            path = "",
-                                            folderName = pl.name,
-                                            folderPath = "",
-                                            durationMs = 0L,
-                                            sizeBytes = 0L,
-                                            width = 0,
-                                            height = 0,
-                                            dateAddedSec = entry.addedAt / 1000L
-                                        )
-                                    )
-                                }
-                        )
-                    }
+                    )
+                }
+            ) {
+                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Favorite, contentDescription = null, tint = Play8Green)
+                    Spacer(Modifier.width(12.dp))
+                    Text(fav.title, color = Play8TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -813,53 +788,21 @@ private fun PlaylistsTab(
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { createDialog = false },
-            containerColor = Color(0xFF0E1D2B),
-            title = { Text("New Playlist", color = Play8TextPrimary) },
+            containerColor = Color(0xFF141816),
+            title = { Text("New Playlist", color = Color.White) },
             text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    placeholder = { Text("Playlist name", color = Play8TextSecondary) },
-                    singleLine = true
-                )
+                OutlinedTextField(value = name, onValueChange = { name = it }, placeholder = { Text("Name") }, singleLine = true)
             },
             confirmButton = {
-                TextButton(onClick = {
-                    onCreatePlaylist(name)
-                    createDialog = false
-                }) { Text("Create", color = Play8Cyan) }
+                TextButton(onClick = { onCreatePlaylist(name); createDialog = false }) {
+                    Text("Create", color = Play8Green)
+                }
             },
             dismissButton = {
                 TextButton(onClick = { createDialog = false }) { Text("Cancel", color = Play8TextSecondary) }
             }
         )
     }
-}
-
-@Composable
-private fun StreamUrlDialog(onDismiss: () -> Unit, onPlayUrl: (String) -> Unit) {
-    var url by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0E1D2B),
-        title = { Text("Play Network Stream", color = Play8TextPrimary) },
-        text = {
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                placeholder = { Text("https://example.com/video.m3u8", color = Play8TextSecondary) },
-                singleLine = true
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { if (url.isNotBlank()) onPlayUrl(url) }) {
-                Text("Play", color = Play8Cyan)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = Play8TextSecondary) }
-        }
-    )
 }
 
 @Composable
@@ -872,42 +815,28 @@ private fun AddToPlaylistDialog(
     var newName by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0E1D2B),
-        title = { Text("Add to Playlist", color = Play8TextPrimary) },
+        containerColor = Color(0xFF141816),
+        title = { Text("Add to Playlist", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 playlists.forEach { pl ->
-                    GlassPill(
-                        text = pl.name,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { onPick(pl) }
-                    )
+                    FilterPill(text = pl.name, selected = false, modifier = Modifier.fillMaxWidth()) { onPick(pl) }
                 }
-                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
-                        placeholder = { Text("New playlist…", color = Play8TextSecondary) },
+                        placeholder = { Text("New playlist…") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(8.dp))
-                    GlassIconButton(
-                        icon = Icons.Default.Add,
-                        contentDescription = "Create",
-                        onClick = {
-                            if (newName.isNotBlank()) {
-                                onCreate(newName)
-                                newName = ""
-                            }
-                        }
-                    )
+                    GlassCircleButton(icon = Icons.Default.Add, contentDescription = "Create", active = true, onClick = {
+                        if (newName.isNotBlank()) { onCreate(newName); newName = "" }
+                    })
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close", color = Play8Cyan) }
-        }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = Play8Green) } }
     )
 }

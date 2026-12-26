@@ -2,6 +2,7 @@ package com.play8.videoplayer.ui.screens
 
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,15 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -34,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,11 +48,14 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.play8.videoplayer.data.model.VideoItem
 import com.play8.videoplayer.data.model.formatFileSize
-import com.play8.videoplayer.ui.components.GlassCard
-import com.play8.videoplayer.ui.components.GlassIconButton
-import com.play8.videoplayer.ui.components.GlassPill
-import com.play8.videoplayer.ui.theme.Play8Cyan
+import com.play8.videoplayer.ui.components.DarkCard
+import com.play8.videoplayer.ui.components.FilterPill
+import com.play8.videoplayer.ui.components.GlassCircleButton
+import com.play8.videoplayer.ui.components.GreenActionPill
 import com.play8.videoplayer.ui.theme.Play8Danger
+import com.play8.videoplayer.ui.theme.Play8Green
+import com.play8.videoplayer.ui.theme.Play8GreenDeep
+import com.play8.videoplayer.ui.theme.Play8Surface
 import com.play8.videoplayer.ui.theme.Play8TextPrimary
 import com.play8.videoplayer.ui.theme.Play8TextSecondary
 import com.play8.videoplayer.ui.viewmodel.MainViewModel
@@ -62,83 +68,62 @@ fun VaultScreen(
     val context = LocalContext.current
     val unlocked by viewModel.vaultUnlocked.collectAsState()
     val vaultItems by viewModel.vaultItems.collectAsState()
-    val hasPin = remember { viewModel.preferences.hasVaultPin() }
-    var pinSetState by remember { mutableStateOf(hasPin) }
-    var pinInput by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var pinSet by remember { mutableStateOf(viewModel.preferences.hasVaultPin()) }
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
 
     if (!unlocked) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            GlassCard(modifier = Modifier.padding(24.dp)) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(Icons.Default.Lock, contentDescription = null, tint = Play8Cyan, modifier = Modifier.size(44.dp))
-                    Spacer(Modifier.height(10.dp))
+        Box(modifier = Modifier.fillMaxSize().padding(bottom = 90.dp), contentAlignment = Alignment.Center) {
+            DarkCard(modifier = Modifier.padding(24.dp), cornerRadius = 24.dp) {
+                Column(modifier = Modifier.padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier.size(58.dp).clip(RoundedCornerShape(18.dp)).background(Play8GreenDeep),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = Play8Green, modifier = Modifier.size(30.dp))
+                    }
+                    Spacer(Modifier.height(12.dp))
                     Text(
-                        if (pinSetState) "Unlock Private Vault" else "Set Vault PIN",
+                        if (pinSet) "Unlock Private Vault" else "Create Vault PIN",
                         color = Play8TextPrimary,
-                        fontSize = 18.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Videos copied here stay hidden inside Play8's private storage.",
-                        color = Play8TextSecondary,
-                        fontSize = 12.sp
-                    )
-                    Spacer(Modifier.height(14.dp))
+                    Text("Keep private videos locked inside Play8.", color = Play8TextSecondary, fontSize = 12.sp)
+                    Spacer(Modifier.height(16.dp))
                     OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = {
-                            if (it.length <= 6 && it.all(Char::isDigit)) {
-                                pinInput = it
-                                errorMsg = null
-                            }
-                        },
+                        value = pin,
+                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { pin = it; error = null } },
                         label = { Text("4–6 digit PIN") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
-                    )
-                    errorMsg?.let {
-                        Spacer(Modifier.height(6.dp))
-                        Text(it, color = Play8Danger, fontSize = 12.sp)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GlassPill(
-                            text = if (pinSetState) "Unlock" else "Save PIN",
-                            selected = true,
-                            onClick = {
-                                if (pinInput.length < 4) {
-                                    errorMsg = "Enter at least 4 digits"
-                                } else if (!pinSetState) {
-                                    viewModel.preferences.setVaultPin(pinInput)
-                                    pinSetState = true
-                                    pinInput = ""
-                                    viewModel.unlockVault()
-                                } else if (viewModel.preferences.verifyVaultPin(pinInput)) {
-                                    pinInput = ""
-                                    viewModel.unlockVault()
-                                } else {
-                                    errorMsg = "Incorrect PIN"
-                                }
-                            }
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Play8Green,
+                            unfocusedBorderColor = Color(0x22FFFFFF),
+                            focusedContainerColor = Play8Surface,
+                            unfocusedContainerColor = Play8Surface,
+                            focusedTextColor = Play8TextPrimary,
+                            unfocusedTextColor = Play8TextPrimary
                         )
-                        if (pinSetState && context is FragmentActivity) {
-                            GlassIconButton(
-                                icon = Icons.Default.Fingerprint,
-                                contentDescription = "Use Fingerprint",
-                                onClick = {
-                                    showBiometricPrompt(
-                                        activity = context,
-                                        onSuccess = { viewModel.unlockVault() },
-                                        onError = { errorMsg = it }
-                                    )
-                                }
-                            )
+                    )
+                    error?.let { Spacer(Modifier.height(6.dp)); Text(it, color = Play8Danger, fontSize = 12.sp) }
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GreenActionPill(text = if (pinSet) "Unlock" else "Save PIN") {
+                            when {
+                                pin.length < 4 -> error = "Enter at least 4 digits"
+                                !pinSet -> { viewModel.preferences.setVaultPin(pin); pinSet = true; pin = ""; viewModel.unlockVault() }
+                                viewModel.preferences.verifyVaultPin(pin) -> { pin = ""; viewModel.unlockVault() }
+                                else -> error = "Incorrect PIN"
+                            }
+                        }
+                        if (pinSet && context is FragmentActivity) {
+                            FilterPill(text = "Biometric", selected = false) {
+                                showBiometric(context, { viewModel.unlockVault() }, { error = it })
+                            }
                         }
                     }
                 }
@@ -146,7 +131,7 @@ fun VaultScreen(
         }
     } else {
         LazyColumn(
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 140.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
@@ -155,55 +140,29 @@ fun VaultScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "${vaultItems.size} private video(s)",
-                        color = Play8TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    GlassPill(
-                        text = "Lock Vault",
-                        selected = false,
-                        onClick = { viewModel.lockVault() }
-                    )
+                    Text("${vaultItems.size} private video(s)", color = Play8TextSecondary, fontSize = 13.sp)
+                    FilterPill(text = "Lock", selected = false) { viewModel.lockVault() }
                 }
             }
             if (vaultItems.isEmpty()) {
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.LockOpen, contentDescription = null, tint = Play8Cyan, modifier = Modifier.size(36.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text("Vault is empty", color = Play8TextSecondary)
-                            Text("Use the ⋮ menu on any video to copy it here.", color = Play8TextSecondary, fontSize = 12.sp)
-                        }
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                        Text("Vault is empty. Use ⋮ on any video to copy it here.", color = Play8TextSecondary, fontSize = 13.sp)
                     }
                 }
             } else {
                 items(vaultItems, key = { it.id }) { item ->
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { onPlayVideo(viewModel.vaultEntityToVideoItem(item)) }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Play8Cyan)
+                    DarkCard(modifier = Modifier.fillMaxWidth(), onClick = { onPlayVideo(viewModel.vaultEntityToVideoItem(item)) }) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Play8Green)
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.title, color = Play8TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(formatFileSize(item.sizeBytes), color = Play8TextSecondary, fontSize = 12.sp)
                             }
-                            GlassIconButton(
+                            GlassCircleButton(
                                 icon = Icons.Default.Delete,
-                                contentDescription = "Delete from vault",
+                                contentDescription = "Delete",
                                 onClick = { viewModel.deleteVaultItem(item) },
                                 size = 34.dp
                             )
@@ -215,37 +174,25 @@ fun VaultScreen(
     }
 }
 
-private fun showBiometricPrompt(
-    activity: FragmentActivity,
-    onSuccess: () -> Unit,
-    onError: (String) -> Unit
-) {
-    val manager = BiometricManager.from(activity)
-    val canAuth = manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+private fun showBiometric(activity: FragmentActivity, onSuccess: () -> Unit, onError: (String) -> Unit) {
+    val canAuth = BiometricManager.from(activity).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
     if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
-        onError("Biometric unlock not available on this device")
+        onError("Biometric unlock unavailable")
         return
     }
-    val executor = ContextCompat.getMainExecutor(activity)
     val prompt = BiometricPrompt(
         activity,
-        executor,
+        ContextCompat.getMainExecutor(activity),
         object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                super.onAuthenticationSucceeded(result)
-                onSuccess()
-            }
-
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                super.onAuthenticationError(errorCode, errString)
-                onError(errString.toString())
-            }
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { onSuccess() }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { onError(errString.toString()) }
         }
     )
-    val info = BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Unlock Play8 Vault")
-        .setSubtitle("Authenticate with your fingerprint or face")
-        .setNegativeButtonText("Use PIN")
-        .build()
-    prompt.authenticate(info)
+    prompt.authenticate(
+        BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Play8 Vault")
+            .setSubtitle("Use your fingerprint or face")
+            .setNegativeButtonText("Use PIN")
+            .build()
+    )
 }
