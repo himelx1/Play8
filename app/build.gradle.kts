@@ -74,7 +74,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
     implementation(libs.coil.gif)
-    implementation(libs.tandroidlame)
+    implementation(libs.tandroidlame) {
+        exclude(group = "com.android.support")
+    }
 
     implementation(libs.kotlinx.coroutines.android)
 }
