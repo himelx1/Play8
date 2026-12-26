@@ -29,70 +29,43 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.play8.videoplayer.ui.theme.Play8Black
-import com.play8.videoplayer.ui.theme.Play8Green
-import com.play8.videoplayer.ui.theme.Play8GreenDeep
+import com.play8.videoplayer.ui.theme.LocalPlay8Palette
 import com.play8.videoplayer.ui.theme.Play8TextSecondary
 import kotlinx.coroutines.delay
 
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
-    val scale = remember { Animatable(0.75f) }
+    val palette = LocalPlay8Palette.current
+    val scale = remember { Animatable(0.76f) }
     val alpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        scale.animateTo(1f, animationSpec = tween(480, easing = FastOutSlowInEasing))
-        alpha.animateTo(1f, animationSpec = tween(420))
-        delay(650L)
+        scale.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+        alpha.animateTo(1f, tween(380))
+        delay(550L)
         onFinished()
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    listOf(Color(0xFF0A2A18), Play8Black, Play8Black),
-                    radius = 900f
-                )
-            ),
+            .background(Brush.radialGradient(listOf(palette.accent.copy(alpha = 0.22f), palette.bg60, palette.bg60), radius = 900f)),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .scale(scale.value)
-                .alpha(alpha.value)
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.scale(scale.value).alpha(alpha.value)) {
             Box(
                 modifier = Modifier
                     .size(84.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Play8GreenDeep)
-                    .border(1.5.dp, Play8Green, RoundedCornerShape(26.dp)),
+                    .background(palette.surface30)
+                    .border(1.5.dp, palette.accent, RoundedCornerShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = Play8Green,
-                    modifier = Modifier.size(48.dp)
-                )
+                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(48.dp))
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "Play8",
-                color = Color.White,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.8).sp
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Modern Video & Audio Player",
-                color = Play8TextSecondary,
-                fontSize = 13.sp
-            )
+            Spacer(Modifier.height(14.dp))
+            Text("Play8", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Video • Music • Courses", color = Play8TextSecondary, fontSize = 13.sp)
         }
     }
 }

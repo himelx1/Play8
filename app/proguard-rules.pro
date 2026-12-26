@@ -6,3 +6,5 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -keep class androidx.biometric.** { *; }
+-keep class com.play8.videoplayer.receiver.** { *; }
+-keep class com.play8.videoplayer.widget.** { *; }

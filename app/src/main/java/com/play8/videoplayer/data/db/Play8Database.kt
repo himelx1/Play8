@@ -27,6 +27,9 @@ data class PlaybackHistoryEntity(
 data class FavoriteEntity(
     @PrimaryKey val uriString: String,
     val title: String,
+    val durationMs: Long = 0L,
+    val sizeBytes: Long = 0L,
+    val folderName: String = "Favorites",
     val addedAt: Long
 )
 
@@ -42,6 +45,7 @@ data class PlaylistItemEntity(
     val playlistId: Long,
     val uriString: String,
     val title: String,
+    val durationMs: Long = 0L,
     val addedAt: Long
 )
 
@@ -63,9 +67,59 @@ data class StreamHistoryEntity(
     val addedAt: Long
 )
 
+@Entity(tableName = "courses")
+data class CourseEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val sourceUri: String,
+    val sourceTitle: String,
+    val totalDurationMs: Long,
+    val deadlineAtMs: Long = 0L,
+    val createdAt: Long
+)
+
+@Entity(tableName = "course_lectures")
+data class CourseLectureEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val courseId: Long,
+    val orderIndex: Int,
+    val title: String,
+    val startMs: Long,
+    val endMs: Long,
+    val note: String = "",
+    val thumbnailUri: String? = null,
+    val completed: Boolean = false
+)
+
+@Entity(tableName = "blacklisted_folders")
+data class BlacklistedFolderEntity(
+    @PrimaryKey val folderPath: String,
+    val folderName: String
+)
+
+@Entity(tableName = "converted_audio")
+data class ConvertedAudioEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val filePath: String,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val createdAt: Long
+)
+
+@Entity(tableName = "reminders")
+data class ReminderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val note: String,
+    val triggerAtMs: Long,
+    val isAlarm: Boolean
+)
+
 @Dao
 interface Play8Dao {
-    @Query("SELECT * FROM playback_history ORDER BY lastPlayedAt DESC LIMIT 20")
+    // History
+    @Query("SELECT * FROM playback_history ORDER BY lastPlayedAt DESC LIMIT 30")
     fun observeHistory(): Flow<List<PlaybackHistoryEntity>>
 
     @Query("SELECT * FROM playback_history WHERE uriString = :uri LIMIT 1")
@@ -77,6 +131,7 @@ interface Play8Dao {
     @Query("DELETE FROM playback_history")
     suspend fun clearHistory()
 
+    // Favorites
     @Query("SELECT * FROM favorites ORDER BY addedAt DESC")
     fun observeFavorites(): Flow<List<FavoriteEntity>>
 
@@ -86,11 +141,15 @@ interface Play8Dao {
     @Query("DELETE FROM favorites WHERE uriString = :uri")
     suspend fun removeFavorite(uri: String)
 
+    // Playlists
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun observePlaylists(): Flow<List<PlaylistEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
+
+    @Query("UPDATE playlists SET name = :newName WHERE id = :id")
+    suspend fun renamePlaylist(id: Long, newName: String)
 
     @Delete
     suspend fun deletePlaylist(playlist: PlaylistEntity)
@@ -104,6 +163,7 @@ interface Play8Dao {
     @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND uriString = :uri")
     suspend fun removeFromPlaylist(playlistId: Long, uri: String)
 
+    // Vault
     @Query("SELECT * FROM vault_items ORDER BY addedAt DESC")
     fun observeVaultItems(): Flow<List<VaultItemEntity>>
 
@@ -113,6 +173,7 @@ interface Play8Dao {
     @Delete
     suspend fun deleteVaultItem(item: VaultItemEntity)
 
+    // Stream History
     @Query("SELECT * FROM stream_history ORDER BY addedAt DESC LIMIT 20")
     fun observeStreamHistory(): Flow<List<StreamHistoryEntity>>
 
@@ -121,6 +182,64 @@ interface Play8Dao {
 
     @Query("DELETE FROM stream_history WHERE url = :url")
     suspend fun deleteStreamHistory(url: String)
+
+    // Courses
+    @Query("SELECT * FROM courses ORDER BY createdAt DESC")
+    fun observeCourses(): Flow<List<CourseEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCourse(course: CourseEntity): Long
+
+    @Delete
+    suspend fun deleteCourse(course: CourseEntity)
+
+    @Query("UPDATE courses SET deadlineAtMs = :deadline WHERE id = :courseId")
+    suspend fun updateCourseDeadline(courseId: Long, deadline: Long)
+
+    @Query("SELECT * FROM course_lectures WHERE courseId = :courseId ORDER BY orderIndex ASC")
+    fun observeLectures(courseId: Long): Flow<List<CourseLectureEntity>>
+
+    @Query("SELECT * FROM course_lectures ORDER BY orderIndex ASC")
+    fun observeAllLectures(): Flow<List<CourseLectureEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLectures(lectures: List<CourseLectureEntity>)
+
+    @Query("UPDATE course_lectures SET completed = :done WHERE id = :id")
+    suspend fun setLectureCompleted(id: Long, done: Boolean)
+
+    @Query("DELETE FROM course_lectures WHERE courseId = :courseId")
+    suspend fun deleteLecturesForCourse(courseId: Long)
+
+    // Folder Blacklist
+    @Query("SELECT * FROM blacklisted_folders")
+    fun observeBlacklist(): Flow<List<BlacklistedFolderEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun blacklistFolder(item: BlacklistedFolderEntity)
+
+    @Query("DELETE FROM blacklisted_folders WHERE folderPath = :path")
+    suspend fun unblacklistFolder(path: String)
+
+    // Converted Audio
+    @Query("SELECT * FROM converted_audio ORDER BY createdAt DESC")
+    fun observeConvertedAudio(): Flow<List<ConvertedAudioEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertConvertedAudio(item: ConvertedAudioEntity)
+
+    @Delete
+    suspend fun deleteConvertedAudio(item: ConvertedAudioEntity)
+
+    // Reminders
+    @Query("SELECT * FROM reminders ORDER BY triggerAtMs ASC")
+    fun observeReminders(): Flow<List<ReminderEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReminder(item: ReminderEntity): Long
+
+    @Delete
+    suspend fun deleteReminder(item: ReminderEntity)
 }
 
 @Database(
@@ -130,9 +249,14 @@ interface Play8Dao {
         PlaylistEntity::class,
         PlaylistItemEntity::class,
         VaultItemEntity::class,
-        StreamHistoryEntity::class
+        StreamHistoryEntity::class,
+        CourseEntity::class,
+        CourseLectureEntity::class,
+        BlacklistedFolderEntity::class,
+        ConvertedAudioEntity::class,
+        ReminderEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class Play8Database : RoomDatabase() {

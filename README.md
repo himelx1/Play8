@@ -1,3 +1,3 @@
-# Play8 v2 — Modern Dark Video & Audio Player
+# Play8 v3 — Complete Modern Video, Music & Courses Player
 
-Upgraded with pitch-black dark glass UI, emerald green contrast palette, floating glass pill navigation bar, real video thumbnails (`VideoFrameDecoder`), `TextureView` playback (fixing black screen on Android 11), real background audio playback when screen is off (`MediaSessionService`), dedicated pages (Settings, Subtitles, Network Stream, Audio Player, Folder Detail, Playlist Detail), splash screen, shimmer skeleton loading, grid/list toggle, shuffle/loop/next/prev queue, and R8-shrunk lightweight APK builds.
+Optimized R8 release APK for Android 8.0+ with adaptive glass blur, 60/30/10 Theme Studio + custom gallery background, Video/Music/Me 3-tab floating nav bar, fast thumbnails, non-overlapping skip overlays, horizontal swipe speed bar, resume confirmation with "Remember my choice", Courses & chapter timestamps with sequential unlock, watch reminders/alarms, true Private Vault move, native Video-to-Audio converter, Equalizer/Bass Boost, A–B Repeat, Sleep Timer, Screenshot capture, and Home Screen widget.
