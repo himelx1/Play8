@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -303,7 +305,7 @@ fun MiniNowPlayingBar(
             Text("Playing in background • Tap to open", color = Play8Green, fontSize = 10.sp)
         }
         GlassCircleButton(
-            icon = if (isPlaying) Play8Icons.Pause else androidx.compose.material.icons.Icons.Default.PlayArrow,
+            icon = if (isPlaying) Play8Icons.Pause else Icons.Default.PlayArrow,
             contentDescription = "Play/Pause",
             active = true,
             size = 34.dp,
