@@ -417,14 +417,15 @@ fun MeTabScreen(
         Spacer(Modifier.height(10.dp))
         Text("General", color = Play8TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
 
+        val openFollow: () -> Unit = {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/himelx1/Play8")))
+            }
+        }
         val listRows = listOf(
             Triple("Settings", Icons.Default.Settings, onOpenSettings),
             Triple("About Play8", Icons.Default.Info, onOpenAbout),
-            Triple("Follow Us", Icons.Default.Share) {
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/himelx1/Play8")))
-                }
-            }
+            Triple("Follow Us", Icons.Default.Share, openFollow)
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listRows.forEach { (label, icon, action) ->

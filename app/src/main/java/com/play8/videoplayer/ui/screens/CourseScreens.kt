@@ -156,7 +156,7 @@ fun CourseEditorScreen(
                                 fontSize = 12.sp
                             )
                         }
-                        FilterPill("Pick Date") {
+                        FilterPill("Pick Date", selected = deadlineAtMs > 0L) {
                             val cal = Calendar.getInstance()
                             DatePickerDialog(context, { _, y, m, d ->
                                 TimePickerDialog(context, { _, h, min ->

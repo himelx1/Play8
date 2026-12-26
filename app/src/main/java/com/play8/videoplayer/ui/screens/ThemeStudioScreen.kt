@@ -122,7 +122,7 @@ fun ThemeStudioScreen(viewModel: Play8ViewModel, onBack: () -> Unit) {
                             SlotLockChip("30% Card", palette.surface30, lock30, Modifier.weight(1f)) { lock30 = !lock30 }
                             SlotLockChip("10% Accent", palette.accent, lock10, Modifier.weight(1f)) { lock10 = !lock10 }
                         }
-                        AccentPill(text = "Generate Balanced Theme", icon = Play8Icons.Palette, modifier = Modifier.fillMaxWidth()) {
+                        AccentPill(label = "Generate Balanced Theme", icon = Play8Icons.Palette, modifier = Modifier.fillMaxWidth()) {
                             viewModel.generateSmartTheme(lock60, lock30, lock10)
                         }
                     }
@@ -135,7 +135,7 @@ fun ThemeStudioScreen(viewModel: Play8ViewModel, onBack: () -> Unit) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Custom Background Image", color = Play8TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AccentPill(text = "Pick from Gallery") { imagePicker.launch(arrayOf("image/*")) }
+                            AccentPill(label = "Pick from Gallery") { imagePicker.launch(arrayOf("image/*")) }
                             if (bgUri != null) {
                                 FilterPill("Clear BG", selected = false) { viewModel.setBgImageUri(null) }
                             }

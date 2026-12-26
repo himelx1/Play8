@@ -104,7 +104,7 @@ fun VaultScreen(
                         error?.let { Spacer(Modifier.height(6.dp)); Text(it, color = Play8Danger, fontSize = 12.sp) }
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AccentPill(text = if (pinSet) "Unlock" else "Save PIN") {
+                            AccentPill(label = if (pinSet) "Unlock" else "Save PIN") {
                                 when {
                                     pin.length < 4 -> error = "Enter at least 4 digits"
                                     !pinSet -> { viewModel.preferences.setVaultPin(pin); pinSet = true; pin = ""; viewModel.unlockVault() }
