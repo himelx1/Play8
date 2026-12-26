@@ -379,7 +379,7 @@ fun PlayerScreen(
                                 hudLabel = if (isLeft) "-10s" else "+10s"
                             },
                             onLongPress = {
-                                if (isLocked) return@detectLongPress
+                                if (isLocked) return@detectTapGestures
                                 longPress2x = true
                                 exoPlayer.setPlaybackSpeed(2f)
                                 hudIcon = Icons.Default.Speed
