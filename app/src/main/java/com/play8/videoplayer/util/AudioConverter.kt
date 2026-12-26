@@ -36,7 +36,7 @@ object AudioConverter {
 
             val outDir = File(context.getExternalFilesDir(null) ?: context.filesDir, "converted_audio")
                 .apply { if (!exists()) mkdirs() }
-            val safeName = outputBaseName.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9_\- ]"), "_")
+            val safeName = outputBaseName.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9_ -]"), "_")
             val outFile = File(outDir, "${safeName}_${System.currentTimeMillis() % 10000}.m4a")
 
             extractor.selectTrack(audioTrackIndex)

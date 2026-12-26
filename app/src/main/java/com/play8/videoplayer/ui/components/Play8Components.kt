@@ -122,11 +122,11 @@ fun DarkCard(
 fun GlassCircleButton(
     icon: ImageVector,
     contentDescription: String?,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
     active: Boolean = false,
     size: Dp = 40.dp,
-    iconSize: Dp = 20.dp
+    iconSize: Dp = 20.dp,
+    onClick: () -> Unit
 ) {
     val palette = LocalPlay8Palette.current
     Box(
@@ -232,8 +232,8 @@ data class NavTab(val index: Int, val label: String, val icon: ImageVector)
 fun FloatingPillBottomNav(
     tabs: List<NavTab>,
     selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSelect: (Int) -> Unit
 ) {
     val palette = LocalPlay8Palette.current
     AdaptiveGlassSurface(
