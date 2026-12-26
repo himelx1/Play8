@@ -78,8 +78,7 @@ fun MusicTabScreen(
             if (combined.isEmpty()) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp), contentAlignment = Alignment.Center) {
-                        Text("No local audio files found yet.
-Convert any video to M4A from the Video tab!", color = Play8TextSecondary, textAlign = TextAlign.Center)
+                        Text("No local audio files found yet.\nConvert any video to M4A from the Video tab!", color = Play8TextSecondary, textAlign = TextAlign.Center)
                     }
                 }
             } else {
@@ -130,16 +129,11 @@ fun MeTabScreen(
         // Section 1: 3-column grid of Extra Features
         Text("Tools & Features", color = Play8TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
         val gridTools = listOf(
-            Triple("Audio
-Converter", Play8Icons.Headphones, onOpenConverter),
-            Triple("Private
-Vault", Icons.Default.Lock, onOpenVault),
-            Triple("Watch
-History", Play8Icons.Timer, onOpenHistory),
-            Triple("Theme
-Studio", Play8Icons.Palette, onOpenThemeStudio),
-            Triple("Network
-Stream", Play8Icons.Link, onOpenStream),
+            Triple("Audio\nConverter", Play8Icons.Headphones, onOpenConverter),
+            Triple("Private\nVault", Icons.Default.Lock, onOpenVault),
+            Triple("Watch\nHistory", Play8Icons.Timer, onOpenHistory),
+            Triple("Theme\nStudio", Play8Icons.Palette, onOpenThemeStudio),
+            Triple("Network\nStream", Play8Icons.Link, onOpenStream),
             Triple("Equalizer", Play8Icons.Equalizer, onOpenEqualizer)
         )
         gridTools.chunked(3).forEach { row ->
