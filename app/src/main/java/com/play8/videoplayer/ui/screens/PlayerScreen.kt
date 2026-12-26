@@ -45,19 +45,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -101,6 +106,7 @@ import com.play8.videoplayer.ui.components.FilterPill
 import com.play8.videoplayer.ui.components.GlassCircleButton
 import com.play8.videoplayer.ui.components.Play8Icons
 import com.play8.videoplayer.ui.theme.LocalPlay8Palette
+import com.play8.videoplayer.ui.theme.Play8Danger
 import com.play8.videoplayer.ui.theme.Play8TextPrimary
 import com.play8.videoplayer.ui.theme.Play8TextSecondary
 import com.play8.videoplayer.ui.viewmodel.Play8ViewModel
@@ -132,10 +138,15 @@ fun PlayerScreen(
     val playMode by viewModel.playMode.collectAsState()
     val playbackSpeed by viewModel.playbackSpeed.collectAsState()
     val subtitleStyle by viewModel.subtitleStyle.collectAsState()
+    val subtitleOffsetMs by viewModel.subtitleOffsetMs.collectAsState()
+    val audioBoostPercent by viewModel.audioBoostPercent.collectAsState()
     val pendingResumeMs by viewModel.pendingResumeMs.collectAsState()
+    val lectureDonePrompt by viewModel.lectureCompletedPrompt.collectAsState()
+    val allBookmarks by viewModel.allBookmarks.collectAsState()
     val abStart by viewModel.abStartMs.collectAsState()
     val abEnd by viewModel.abEndMs.collectAsState()
     val sleepMin by viewModel.sleepRemainingMin.collectAsState()
+    val doubleTapSkipSec by viewModel.doubleTapSkipSec.collectAsState()
     val seekSens by viewModel.seekSens.collectAsState()
     val volSens by viewModel.volSens.collectAsState()
     val brightSens by viewModel.brightSens.collectAsState()
@@ -144,13 +155,16 @@ fun PlayerScreen(
     var isLocked by remember { mutableStateOf(false) }
     var showSpeedBar by remember { mutableStateOf(false) }
     var showQueueDrawer by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var aspectMode by remember { mutableStateOf(AspectRatioMode.FIT) }
     var sleepDialog by remember { mutableStateOf(false) }
+    var boostDialog by remember { mutableStateOf(false) }
+    var subSyncDialog by remember { mutableStateOf(false) }
+    var bookmarkDialog by remember { mutableStateOf(false) }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPosMs by remember { mutableLongStateOf(0L) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
-    // Non-overlapping compact HUD pill state
     var hudIcon by remember { mutableStateOf<ImageVector?>(null) }
     var hudText by remember { mutableStateOf<String?>(null) }
     var hudStamp by remember { mutableLongStateOf(0L) }
@@ -164,7 +178,6 @@ fun PlayerScreen(
         hudStamp = System.currentTimeMillis()
     }
 
-    // Back always minimizes to draggable floating video popup!
     BackHandler {
         if (showQueueDrawer) showQueueDrawer = false
         else onMinimizeToPopup()
@@ -174,7 +187,6 @@ fun PlayerScreen(
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             viewModel.attachExternalSubtitle(uri.toString())
-            Toast.makeText(context, "Subtitle loaded", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -192,8 +204,8 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(showControls, isPlaying, isScrubbing, showSpeedBar, showQueueDrawer) {
-        if (showControls && isPlaying && !isScrubbing && !showSpeedBar && !showQueueDrawer) {
+    LaunchedEffect(showControls, isPlaying, isScrubbing, showSpeedBar, showQueueDrawer, showMoreMenu) {
+        if (showControls && isPlaying && !isScrubbing && !showSpeedBar && !showQueueDrawer && !showMoreMenu) {
             delay(3600L)
             showControls = false
         }
@@ -216,9 +228,11 @@ fun PlayerScreen(
 
     val displayPos = if (isScrubbing) scrubPosMs else positionMs
     val safeDur = durationMs.coerceAtLeast(1L)
+    val videoBookmarks = remember(allBookmarks, currentVideo?.uriString) {
+        allBookmarks.filter { it.videoUri == currentVideo?.uriString }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        // Real TextureView PlayerView
         AndroidView(
             factory = { ctx ->
                 (LayoutInflater.from(ctx).inflate(R.layout.play8_player_view, null, false) as PlayerView).apply {
@@ -254,17 +268,12 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Gesture layer:
-        // - Single tap: toggle controls
-        // - Double tap left/right: ±10s, center: Play/Pause
-        // - Long press: 2x speed hold
-        // - Vertical drag left: Brightness, Vertical drag right: Volume
-        // - Horizontal drag: Seek timeline
         if (!isInPipMode) {
+            val skipMs = doubleTapSkipSec * 1000L
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(isLocked) {
+                    .pointerInput(isLocked, doubleTapSkipSec) {
                         detectTapGestures(
                             onTap = {
                                 if (showQueueDrawer) showQueueDrawer = false
@@ -275,12 +284,12 @@ fun PlayerScreen(
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 when {
                                     offset.x < w * 0.35f -> {
-                                        viewModel.skipBy(-10_000L)
-                                        flashHud(Play8Icons.FastRewind, "-10s • ${formatDuration((positionMs - 10_000L).coerceAtLeast(0L))}")
+                                        viewModel.skipBy(-skipMs)
+                                        flashHud(Play8Icons.FastRewind, "-${doubleTapSkipSec}s • ${formatDuration((positionMs - skipMs).coerceAtLeast(0L))}")
                                     }
                                     offset.x > w * 0.65f -> {
-                                        viewModel.skipBy(10_000L)
-                                        flashHud(Play8Icons.FastForward, "+10s • ${formatDuration(positionMs + 10_000L)}")
+                                        viewModel.skipBy(skipMs)
+                                        flashHud(Play8Icons.FastForward, "+${doubleTapSkipSec}s • ${formatDuration(positionMs + skipMs)}")
                                     }
                                     else -> {
                                         viewModel.togglePlayPause()
@@ -297,7 +306,7 @@ fun PlayerScreen(
                     }
                     .pointerInput(isLocked, seekSens, volSens, brightSens) {
                         if (isLocked) return@pointerInput
-                        var mode = 0 // 0=none, 1=seek, 2=bright, 3=vol
+                        var mode = 0
                         var dragStartPos = 0L
                         var startX = 0f
                         var totalDx = 0f
@@ -330,8 +339,7 @@ fun PlayerScreen(
                                         val target = (dragStartPos + deltaMs.toLong()).coerceIn(0L, safeDur)
                                         scrubPosMs = target
                                         isScrubbing = true
-                                        val icon = if (deltaMs >= 0) Play8Icons.FastForward else Play8Icons.FastRewind
-                                        flashHud(icon, "${formatDuration(target)} / ${formatDuration(safeDur)}")
+                                        flashHud(if (deltaMs >= 0) Play8Icons.FastForward else Play8Icons.FastRewind, "${formatDuration(target)} / ${formatDuration(safeDur)}")
                                     }
                                     2 -> {
                                         val next = (startBright - (totalDy / size.height.coerceAtLeast(1)) * brightSens).coerceIn(0.05f, 1.0f)
@@ -364,7 +372,7 @@ fun PlayerScreen(
             )
         }
 
-        // Compact Snug-Width Centered HUD Pill (NO full-screen stretched bar!)
+        // Snug Centered Gesture HUD Pill
         AnimatedVisibility(
             visible = !isInPipMode && hudText != null,
             enter = fadeIn(), exit = fadeOut(),
@@ -373,27 +381,18 @@ fun PlayerScreen(
             Row(
                 modifier = Modifier
                     .wrapContentWidth()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Color.Black.copy(alpha = 0.78f))
-                    .border(1.dp, palette.accent.copy(alpha = 0.75f), RoundedCornerShape(26.dp))
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = 0.80f))
+                    .border(1.dp, palette.accent.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                hudIcon?.let {
-                    Icon(it, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
-                }
-                Text(
-                    hudText ?: "",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
+                hudIcon?.let { Icon(it, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp)) }
+                Text(hudText ?: "", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
 
-        // Lock button when locked
         if (isLocked && showControls && !isInPipMode) {
             GlassCircleButton(
                 icon = Icons.Default.Lock,
@@ -405,21 +404,20 @@ fun PlayerScreen(
             ) { isLocked = false }
         }
 
-        // Clean PLAYit-inspired Main Overlay
+        // Clean v5 Overlay: Top Bar with ⋮ Menu + Single Bottom Control Row!
         AnimatedVisibility(
             visible = !isInPipMode && !isLocked && showControls && hudText == null,
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Top Bar
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)))
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.86f), Color.Transparent)))
                         .windowInsetsPadding(WindowInsets.statusBars)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -434,37 +432,96 @@ fun PlayerScreen(
                     GlassCircleButton(icon = Play8Icons.Subtitles, contentDescription = "Subtitles", size = 36.dp) {
                         subtitlePicker.launch(arrayOf("*/*"))
                     }
-                    GlassCircleButton(icon = Play8Icons.Camera, contentDescription = "Screenshot", size = 36.dp) {
-                        saveScreenshot(context, playerViewRef, currentVideo?.title ?: "play8")
-                    }
-                    GlassCircleButton(icon = Play8Icons.Timer, contentDescription = "Sleep", active = sleepMin > 0, size = 36.dp) {
-                        sleepDialog = true
-                    }
                     GlassCircleButton(icon = Play8Icons.Headphones, contentDescription = "Audio", size = 36.dp) {
                         onSwitchToAudio()
                     }
                     GlassCircleButton(icon = Play8Icons.Queue, contentDescription = "Queue", active = showQueueDrawer, size = 36.dp) {
                         showQueueDrawer = !showQueueDrawer
                     }
+                    Box {
+                        GlassCircleButton(icon = Icons.Default.MoreVert, contentDescription = "More", size = 36.dp) {
+                            showMoreMenu = true
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            modifier = Modifier.background(palette.surface30)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Rotate Screen", color = Play8TextPrimary) },
+                                leadingIcon = { Icon(Play8Icons.Rotate, null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    activity?.let { act ->
+                                        val land = act.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                                        act.requestedOrientation = if (land) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Lock Screen", color = Play8TextPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Lock, null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                                onClick = { showMoreMenu = false; isLocked = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Screenshot", color = Play8TextPrimary) },
+                                leadingIcon = { Icon(Play8Icons.Camera, null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                                onClick = { showMoreMenu = false; saveScreenshot(context, playerViewRef, currentVideo?.title ?: "play8") }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (sleepMin > 0) "Sleep Timer (${sleepMin}m)" else "Sleep Timer", color = Play8TextPrimary) },
+                                leadingIcon = { Icon(Play8Icons.Timer, null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                                onClick = { showMoreMenu = false; sleepDialog = true }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        when {
+                                            abStart != null && abEnd != null -> "A–B Repeat (Active)"
+                                            abStart != null -> "A–B Repeat (Set B)"
+                                            else -> "A–B Repeat"
+                                        },
+                                        color = Play8TextPrimary
+                                    )
+                                },
+                                leadingIcon = { Icon(Play8Icons.Repeat, null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                                onClick = { showMoreMenu = false; viewModel.toggleAbPoint() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Audio Boost ($audioBoostPercent%)", color = Play8TextPrimary) },
+                                leadingIcon = { Icon(Play8Icons.AudioBoost, null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                                onClick = { showMoreMenu = false; boostDialog = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Subtitle Sync (${subtitleOffsetMs / 1000.0}s)", color = Play8TextPrimary) },
+                                leadingIcon = { Icon(Play8Icons.Subtitles, null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                                onClick = { showMoreMenu = false; subSyncDialog = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Bookmarks (${videoBookmarks.size})", color = Play8TextPrimary) },
+                                leadingIcon = { Icon(Play8Icons.Bookmark, null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                                onClick = { showMoreMenu = false; bookmarkDialog = true }
+                            )
+                        }
+                    }
                 }
 
-                // Bottom Bar
+                // Bottom Bar — STRICTLY 1 clean row below the timeline!
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.90f))))
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    // Swipeable Speed Bar (toggled by Speed pill)
                     if (showSpeedBar) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 10.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(palette.surface30.copy(alpha = 0.92f))
-                                .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.surface30.copy(alpha = 0.94f))
+                                .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -481,7 +538,6 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Timeline Seek Bar
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text(formatDuration(displayPos), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         Slider(
@@ -494,66 +550,50 @@ fun PlayerScreen(
                         Text(formatDuration(safeDur), color = Play8TextSecondary, fontSize = 11.sp)
                     }
 
-                    // Primary Controls Row
+                    // SINGLE Clean Control Row!
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassCircleButton(
                                 icon = if (isPlaying) Play8Icons.Pause else Icons.Default.PlayArrow,
-                                contentDescription = "Play/Pause", active = true, size = 48.dp, iconSize = 26.dp
+                                contentDescription = "Play/Pause", active = true, size = 46.dp, iconSize = 24.dp
                             ) { viewModel.togglePlayPause() }
-                            GlassCircleButton(icon = Play8Icons.SkipPrev, contentDescription = "Prev", size = 38.dp) { viewModel.playPrevious() }
-                            GlassCircleButton(icon = Play8Icons.SkipNext, contentDescription = "Next", size = 38.dp) { viewModel.playNext() }
-                            GlassCircleButton(icon = modeIcon, contentDescription = "Mode", active = playMode != PlayMode.SERIAL, size = 38.dp) { viewModel.cyclePlayMode() }
+                            GlassCircleButton(icon = Play8Icons.SkipPrev, contentDescription = "Prev", size = 36.dp) { viewModel.playPrevious() }
+                            GlassCircleButton(icon = Play8Icons.SkipNext, contentDescription = "Next", size = 36.dp) { viewModel.playNext() }
+                            GlassCircleButton(icon = modeIcon, contentDescription = "Mode", active = playMode != PlayMode.SERIAL, size = 36.dp) { viewModel.cyclePlayMode() }
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             FilterPill(
                                 "${String.format("%.1f", playbackSpeed)}×",
                                 selected = showSpeedBar || playbackSpeed != 1.0f
                             ) { showSpeedBar = !showSpeedBar }
-                            FilterPill(aspectMode.label, selected = false) {
+                            GlassCircleButton(
+                                icon = Play8Icons.AspectRatio,
+                                contentDescription = aspectMode.label,
+                                active = aspectMode != AspectRatioMode.FIT,
+                                size = 36.dp,
+                                iconSize = 19.dp
+                            ) {
                                 val vals = AspectRatioMode.entries
                                 aspectMode = vals[(vals.indexOf(aspectMode) + 1) % vals.size]
+                                flashHud(Play8Icons.AspectRatio, aspectMode.label)
                             }
-                            FilterPill(
-                                when {
-                                    abStart != null && abEnd != null -> "A-B"
-                                    abStart != null -> "A→"
-                                    else -> "AB"
-                                },
-                                selected = abStart != null
-                            ) { viewModel.toggleAbPoint() }
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    // Utility row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        GlassCircleButton(icon = Icons.Default.Lock, contentDescription = "Lock", size = 34.dp, iconSize = 17.dp) { isLocked = true }
-                        Spacer(Modifier.width(8.dp))
-                        GlassCircleButton(icon = Play8Icons.PiP, contentDescription = "PiP", size = 34.dp, iconSize = 17.dp) { onEnterPip() }
-                        Spacer(Modifier.width(8.dp))
-                        GlassCircleButton(icon = Play8Icons.Rotate, contentDescription = "Rotate", size = 34.dp, iconSize = 17.dp) {
-                            activity?.let { act ->
-                                val land = act.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                                act.requestedOrientation = if (land) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            }
+                            GlassCircleButton(
+                                icon = Play8Icons.PiP,
+                                contentDescription = "PiP",
+                                size = 36.dp,
+                                iconSize = 18.dp
+                            ) { onEnterPip() }
                         }
                     }
                 }
             }
         }
 
-        // Slide-in Queue Drawer (highlights active playing video in accent green!)
         AnimatedVisibility(
             visible = showQueueDrawer && !isInPipMode,
             enter = slideInHorizontally { it },
@@ -565,7 +605,7 @@ fun PlayerScreen(
                     .fillMaxHeight()
                     .width(290.dp)
                     .background(palette.bg60.copy(alpha = 0.94f))
-                    .border(1.dp, Color.White.copy(alpha = 0.1f))
+                    .border(1.dp, palette.borderSubtle)
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(14.dp)
             ) {
@@ -581,7 +621,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) palette.accent.copy(alpha = 0.18f) else palette.surface30.copy(alpha = 0.6f))
+                                .background(if (active) palette.accent.copy(alpha = 0.18f) else palette.surface30.copy(alpha = 0.65f))
                                 .border(1.dp, if (active) palette.accent.copy(alpha = 0.7f) else Color.Transparent, RoundedCornerShape(12.dp))
                                 .clickable { viewModel.playQueue(queue, idx); showQueueDrawer = false }
                                 .padding(8.dp),
@@ -600,7 +640,25 @@ fun PlayerScreen(
         }
     }
 
-    // Resume confirmation dialog with "Remember my choice"
+    // Clipped Course Lecture Completion Prompt
+    lectureDonePrompt?.let { lec ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissLectureCompletedPrompt(false) },
+            containerColor = palette.surface30,
+            title = { Text("Lecture Finished!", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text("Mark \"${lec.title}\" as completed?", color = Play8TextSecondary, fontSize = 13.sp) },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.dismissLectureCompletedPrompt(true) },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent)
+                ) { Text("Mark Complete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissLectureCompletedPrompt(false) }) { Text("Not Yet", color = Play8TextSecondary) }
+            }
+        )
+    }
+
     pendingResumeMs?.let { pos ->
         var rememberChoice by remember { mutableStateOf(false) }
         AlertDialog(
@@ -639,6 +697,104 @@ fun PlayerScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { sleepDialog = false }) { Text("Done", color = palette.accent) } }
+        )
+    }
+
+    if (boostDialog) {
+        AlertDialog(
+            onDismissRequest = { boostDialog = false },
+            containerColor = palette.surface30,
+            title = { Text("Audio Boost ($audioBoostPercent%)", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Boost quiet dialogue up to 200% using hardware LoudnessEnhancer.", color = Play8TextSecondary, fontSize = 12.sp)
+                    Slider(
+                        value = audioBoostPercent.toFloat(),
+                        onValueChange = { viewModel.setAudioBoostPercent(it.toInt()) },
+                        valueRange = 100f..200f,
+                        colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent)
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("100%", color = Play8TextSecondary, fontSize = 11.sp)
+                        Text("150%", color = Play8TextSecondary, fontSize = 11.sp)
+                        Text("200%", color = palette.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { boostDialog = false }) { Text("Done", color = palette.accent) } }
+        )
+    }
+
+    if (subSyncDialog) {
+        AlertDialog(
+            onDismissRequest = { subSyncDialog = false },
+            containerColor = palette.surface30,
+            title = { Text("Subtitle Sync", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("${if (subtitleOffsetMs >= 0) "+" else ""}${subtitleOffsetMs / 1000.0} sec", color = palette.accent, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilterPill("-0.5s", selected = false) { viewModel.shiftSubtitleOffset(-500L) }
+                        FilterPill("Reset", selected = subtitleOffsetMs == 0L) { viewModel.shiftSubtitleOffset(-subtitleOffsetMs) }
+                        FilterPill("+0.5s", selected = false) { viewModel.shiftSubtitleOffset(500L) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { subSyncDialog = false }) { Text("Done", color = palette.accent) } }
+        )
+    }
+
+    if (bookmarkDialog) {
+        var newLabel by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { bookmarkDialog = false },
+            containerColor = palette.surface30,
+            title = { Text("Bookmarks & Chapters", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newLabel,
+                            onValueChange = { newLabel = it },
+                            label = { Text("Pin at ${formatDuration(positionMs)}") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterPill("Save", selected = true) {
+                            currentVideo?.let { v -> viewModel.addBookmark(v.uriString, newLabel, positionMs) }
+                            newLabel = ""
+                        }
+                    }
+                    if (videoBookmarks.isEmpty()) {
+                        Text("No bookmarks yet.", color = Play8TextSecondary, fontSize = 12.sp)
+                    } else {
+                        LazyColumn(modifier = Modifier.height(180.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(videoBookmarks) { bm ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.bg60.copy(alpha = 0.7f))
+                                        .clickable { viewModel.seekTo(bm.positionMs); bookmarkDialog = false }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(formatDuration(bm.positionMs), color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(bm.label, color = Play8TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Delete",
+                                        tint = Play8Danger,
+                                        modifier = Modifier.size(18.dp).clickable { viewModel.deleteBookmark(bm) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { bookmarkDialog = false }) { Text("Close", color = palette.accent) } }
         )
     }
 }

@@ -15,15 +15,21 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,8 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import coil.compose.AsyncImage
@@ -45,8 +54,10 @@ import com.play8.videoplayer.ui.components.FloatingVideoPopup
 import com.play8.videoplayer.ui.components.MiniNowPlayingBar
 import com.play8.videoplayer.ui.components.NavTab
 import com.play8.videoplayer.ui.components.Play8Icons
+import com.play8.videoplayer.ui.components.SmartReminderDialog
 import com.play8.videoplayer.ui.screens.AboutScreen
 import com.play8.videoplayer.ui.screens.AudioConverterScreen
+import com.play8.videoplayer.ui.screens.AudioGroupDetailScreen
 import com.play8.videoplayer.ui.screens.AudioPlayerScreen
 import com.play8.videoplayer.ui.screens.AudioPlaylistDetailScreen
 import com.play8.videoplayer.ui.screens.CourseDetailScreen
@@ -58,7 +69,6 @@ import com.play8.videoplayer.ui.screens.MeTabScreen
 import com.play8.videoplayer.ui.screens.MusicTabScreen
 import com.play8.videoplayer.ui.screens.PlayerScreen
 import com.play8.videoplayer.ui.screens.PlaylistDetailScreen
-import com.play8.videoplayer.ui.screens.ReminderDialog
 import com.play8.videoplayer.ui.screens.SettingsScreen
 import com.play8.videoplayer.ui.screens.SplashScreen
 import com.play8.videoplayer.ui.screens.StreamScreen
@@ -99,6 +109,7 @@ class MainActivity : FragmentActivity() {
             val artworkMap by viewModel.audioArtworkMap.collectAsState()
             val pendingDeleteUri by viewModel.pendingVaultDeleteUri.collectAsState()
             val pendingBatchDelete by viewModel.pendingBatchDeleteUris.collectAsState()
+            val statusBanner by viewModel.statusBanner.collectAsState()
 
             Play8Theme(palette) {
                 var showSplash by remember { mutableStateOf(true) }
@@ -152,7 +163,6 @@ class MainActivity : FragmentActivity() {
                 }
 
                 Box(modifier = Modifier.fillMaxSize().background(palette.bg60)) {
-                    // Custom Gallery Background
                     if (bgUri != null && currentRoute != AppRoute.VideoPlayer) {
                         AsyncImage(
                             model = bgUri,
@@ -192,7 +202,10 @@ class MainActivity : FragmentActivity() {
                                         1 -> MusicTabScreen(
                                             viewModel = viewModel,
                                             onPlayAudioQueue = { list, idx -> viewModel.playQueue(list, idx); navigateTo(AppRoute.AudioPlayer) },
-                                            onOpenAudioPlaylist = { pl -> navigateTo(AppRoute.AudioPlaylistDetail(pl.id, pl.name)) }
+                                            onOpenAudioPlaylist = { pl -> navigateTo(AppRoute.AudioPlaylistDetail(pl.id, pl.name)) },
+                                            onOpenAudioGroup = { kind, title, key ->
+                                                navigateTo(AppRoute.AudioGroupDetail(kind, title, key))
+                                            }
                                         )
                                         2 -> MeTabScreen(
                                             onOpenVault = { navigateTo(AppRoute.Vault) },
@@ -214,7 +227,7 @@ class MainActivity : FragmentActivity() {
                                         if (active != null && (active.isAudio || !isPopupVisible)) {
                                             MiniNowPlayingBar(
                                                 title = active.title,
-                                                subtitle = if (active.isAudio) active.folderName else "Playing video • Tap to open",
+                                                subtitle = if (active.isAudio) active.artistName.ifBlank { active.folderName } else "Playing video • Tap to open",
                                                 artUri = artworkMap[active.uriString] ?: active.albumArtUri,
                                                 isPlaying = isPlaying,
                                                 onPlayPause = { viewModel.togglePlayPause() },
@@ -264,14 +277,23 @@ class MainActivity : FragmentActivity() {
                             }
 
                             is AppRoute.PlaylistDetail -> PlaylistDetailScreen(route.playlistId, route.name, viewModel, { l, i -> viewModel.playQueue(l, i); navigateTo(AppRoute.VideoPlayer) }) { currentRoute = AppRoute.Home }
-                            is AppRoute.AudioPlaylistDetail -> AudioPlaylistDetailScreen(route.playlistId, route.name, viewModel, { l, i -> viewModel.playQueue(l, i); navigateTo(AppRoute.AudioPlayer) }) { currentRoute = AppRoute.Home }
-                            is AppRoute.CourseDetail -> CourseDetailScreen(route.courseId, viewModel, { v, startMs -> viewModel.playQueue(listOf(v), 0, startMs); navigateTo(AppRoute.VideoPlayer) }) { currentRoute = AppRoute.Home }
+                            is AppRoute.AudioPlaylistDetail -> AudioPlaylistDetailScreen(route.playlistId, route.name, viewModel, { l, i -> viewModel.playQueue(l, i); navigateTo(AppRoute.AudioPlayer) }) {
+                                homeTab = 1
+                                currentRoute = AppRoute.Home
+                            }
+                            is AppRoute.AudioGroupDetail -> AudioGroupDetailScreen(route.kind, route.title, route.key, viewModel, { l, i -> viewModel.playQueue(l, i); navigateTo(AppRoute.AudioPlayer) }) {
+                                homeTab = 1
+                                currentRoute = AppRoute.Home
+                            }
+                            is AppRoute.CourseDetail -> CourseDetailScreen(route.courseId, viewModel, { v, lec ->
+                                viewModel.playClippedLecture(v, lec)
+                                navigateTo(AppRoute.VideoPlayer)
+                            }) { currentRoute = AppRoute.Home }
                             is AppRoute.CourseEditor -> CourseEditorScreen(route.video, viewModel, onSaved = { currentRoute = AppRoute.Home }, onBack = { currentRoute = AppRoute.Home })
                         }
 
-                        // Draggable in-app Floating Mini-Video Popup over ANY non-player screen!
                         val active = currentVideo
-                        if (isPopupVisible && active != null && !active.isAudio && currentRoute != AppRoute.VideoPlayer) {
+                        if (!isInPipMode && isPopupVisible && active != null && !active.isAudio && currentRoute != AppRoute.VideoPlayer) {
                             FloatingVideoPopup(
                                 controller = controller,
                                 title = active.title,
@@ -289,11 +311,44 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
+                    // Transient status banner
+                    AnimatedVisibility(
+                        visible = statusBanner != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 160.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.surface30.copy(alpha = 0.96f))
+                                .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
+                        ) {
+                            Text(statusBanner.orEmpty(), color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
                     reminderTitleTarget?.let { title ->
-                        ReminderDialog(title, viewModel) { reminderTitleTarget = null }
+                        SmartReminderDialog(
+                            initialTitle = title,
+                            onDismiss = { reminderTitleTarget = null },
+                            onSchedule = { t, n, triggerMs, isAlarm, ringUri ->
+                                viewModel.scheduleReminderAt(t, n, triggerMs, isAlarm, ringUri)
+                                reminderTitleTarget = null
+                            }
+                        )
                     }
                 }
             }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val active = viewModel.currentVideo.value
+        if (active != null && !active.isAudio && viewModel.isPlaying.value && !isInPipMode) {
+            enterPlay8Pip()
         }
     }
 
@@ -312,12 +367,17 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun enterPlay8Pip() {
-        val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
-        enterPictureInPictureMode(params)
+        runCatching {
+            val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+            enterPictureInPictureMode(params)
+        }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode = isInPictureInPictureMode
+        if (isInPictureInPictureMode && viewModel.currentVideo.value?.isAudio == false) {
+            currentRoute = AppRoute.VideoPlayer
+        }
     }
 }

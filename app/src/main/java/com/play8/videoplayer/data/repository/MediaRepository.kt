@@ -2,6 +2,7 @@ package com.play8.videoplayer.data.repository
 
 import android.content.ContentUris
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -111,7 +112,7 @@ class MediaRepository(
             while (c.moveToNext()) {
                 val id = c.getLong(idC)
                 val path = c.getString(dataC) ?: ""
-                val artist = c.getString(artC)?.takeIf { it != "<unknown>" } ?: "Local Audio"
+                val artist = c.getString(artC)?.takeIf { it != "<unknown>" } ?: "Unknown Artist"
                 val album = c.getString(albC)?.takeIf { it != "<unknown>" } ?: File(path).parentFile?.name ?: "Music"
                 val albumId = c.getLong(albIdC)
                 val artUri = if (albumId > 0L) ContentUris.withAppendedId(albumArtBase, albumId).toString() else null
@@ -121,7 +122,7 @@ class MediaRepository(
                         title = c.getString(nameC) ?: "Audio $id",
                         uriString = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id).toString(),
                         path = path,
-                        folderName = artist,
+                        folderName = File(path).parentFile?.name ?: "Music",
                         folderPath = File(path).parent ?: "audio",
                         durationMs = c.getLong(durC),
                         sizeBytes = c.getLong(sizeC),
@@ -129,6 +130,7 @@ class MediaRepository(
                         dateAddedSec = c.getLong(dateC),
                         isAudio = true,
                         albumName = album,
+                        artistName = artist,
                         albumArtUri = artUri
                     )
                 )
@@ -137,10 +139,42 @@ class MediaRepository(
         list
     }
 
-    fun groupByFolders(videos: List<VideoItem>): List<VideoFolder> =
+    fun groupByFolders(videos: List<VideoItem>, pinnedPaths: Set<String> = emptySet()): List<VideoFolder> =
         videos.groupBy { it.folderPath }
-            .map { (path, items) -> VideoFolder(items.first().folderName, path, items) }
-            .sortedBy { it.name.lowercase() }
+            .map { (path, items) ->
+                VideoFolder(
+                    name = items.first().folderName,
+                    path = path,
+                    videos = items,
+                    isPinned = path in pinnedPaths
+                )
+            }
+            .sortedWith(compareByDescending<VideoFolder> { it.isPinned }.thenBy { it.name.lowercase() })
+
+    suspend fun renameFolderOnDevice(folderPath: String, newName: String): Boolean = withContext(Dispatchers.IO) {
+        val clean = newName.trim().replace("/", "_").replace("\\", "_")
+        if (clean.isEmpty()) return@withContext false
+        val src = File(folderPath)
+        val parent = src.parentFile ?: return@withContext false
+        val dst = File(parent, clean)
+        if (!src.exists() || dst.exists()) return@withContext false
+        val ok = runCatching { src.renameTo(dst) }.getOrDefault(false)
+        if (ok) {
+            val filesToScan = dst.listFiles()?.map { it.absolutePath }?.toTypedArray() ?: emptyArray()
+            if (filesToScan.isNotEmpty()) {
+                MediaScannerConnection.scanFile(context, filesToScan, null, null)
+            }
+        }
+        ok
+    }
+
+    fun findSidecarLyrics(audioPath: String): File? {
+        if (audioPath.isBlank()) return null
+        val file = File(audioPath)
+        val parent = file.parentFile ?: return null
+        val cand = File(parent, "${file.nameWithoutExtension}.lrc")
+        return if (cand.exists() && cand.canRead()) cand else null
+    }
 
     private fun findSidecarSubtitle(videoPath: String): String? {
         if (videoPath.isBlank()) return null

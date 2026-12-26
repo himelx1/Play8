@@ -5,8 +5,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,6 +51,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -52,11 +61,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +83,9 @@ import com.play8.videoplayer.ui.theme.LocalPlay8Palette
 import com.play8.videoplayer.ui.theme.Play8TextPrimary
 import com.play8.videoplayer.ui.theme.Play8TextSecondary
 import com.play8.videoplayer.ui.viewmodel.Play8ViewModel
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun AudioPlayerScreen(
@@ -92,11 +107,18 @@ fun AudioPlayerScreen(
     val favorites by viewModel.favorites.collectAsState()
     val artworkMap by viewModel.audioArtworkMap.collectAsState()
     val activePreset by viewModel.activeEqPreset.collectAsState()
+    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+    val playbackPitch by viewModel.playbackPitch.collectAsState()
+    val lyrics by viewModel.currentLyrics.collectAsState()
+    val visualizerEnabled by viewModel.visualizerEnabled.collectAsState()
+    val crossfadeMs by viewModel.crossfadeMs.collectAsState()
 
     var scrubbing by remember { mutableStateOf(false) }
     var scrubPos by remember { mutableLongStateOf(0L) }
     var sleepDialog by remember { mutableStateOf(false) }
+    var speedDialog by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
 
     val customArtUri = current?.let { artworkMap[it.uriString] ?: it.albumArtUri }
     val isFav = current?.let { c -> favorites.any { it.uriString == c.uriString } } ?: false
@@ -110,9 +132,19 @@ fun AudioPlayerScreen(
         }
     }
 
+    val lrcPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            viewModel.importLyricsUri(uri)
+            showLyrics = true
+        }
+    }
+
     BackHandler {
-        if (showQueueSheet) showQueueSheet = false
-        else onBack()
+        when {
+            showQueueSheet -> showQueueSheet = false
+            showLyrics -> showLyrics = false
+            else -> onBack()
+        }
     }
 
     val modeIcon = when (playMode) {
@@ -122,28 +154,62 @@ fun AudioPlayerScreen(
         PlayMode.STOP_AFTER -> Play8Icons.StopAfter
     }
 
+    // Smart Dynamic Background Tint derived from track title/index + theme accent
+    val tintColor = remember(current?.uriString, palette.accent10) {
+        val hash = (current?.title?.hashCode() ?: 0) and 0xFF
+        when (hash % 4) {
+            0 -> palette.accent
+            1 -> Color(0xFF4F46E5)
+            2 -> Color(0xFF0EA5E9)
+            else -> Color(0xFFD97706)
+        }
+    }
+
+    val transition = rememberInfiniteTransition(label = "viz")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        label = "phase"
+    )
+
+    val activeLyricIndex = remember(lyrics, displayPos) {
+        if (lyrics.isEmpty()) -1 else lyrics.indexOfLast { it.timestampMs <= displayPos }.coerceAtLeast(0)
+    }
+    val lyricListState = rememberLazyListState()
+    LaunchedEffect(activeLyricIndex, showLyrics) {
+        if (showLyrics && activeLyricIndex >= 0) {
+            runCatching { lyricListState.animateScrollToItem((activeLyricIndex - 2).coerceAtLeast(0)) }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(palette.accent.copy(alpha = 0.24f), palette.bg60, palette.bg60)))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(tintColor.copy(alpha = if (palette.isLight) 0.18f else 0.30f), palette.bg60),
+                    radius = 950f
+                )
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top bar
+            // Top Bar
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 GlassCircleButton(Icons.Default.ArrowBack, "Back", size = 40.dp) { onBack() }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(current?.title ?: "Audio", color = Play8TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(current?.folderName ?: "", color = Play8TextSecondary, fontSize = 11.sp, maxLines = 1)
+                    Text(current?.artistName?.ifBlank { current?.folderName ?: "" } ?: "", color = Play8TextSecondary, fontSize = 11.sp, maxLines = 1)
                 }
                 if (current?.isAudio == true) {
-                    GlassCircleButton(Play8Icons.ImageArt, "Pick Image/GIF", size = 40.dp) { artPicker.launch(arrayOf("image/*")) }
+                    GlassCircleButton(Play8Icons.ImageArt, "Cover/GIF", size = 40.dp) { artPicker.launch(arrayOf("image/*")) }
                 } else {
                     FilterPill("Video", selected = true) { onSwitchToVideo() }
                 }
@@ -151,64 +217,146 @@ fun AudioPlayerScreen(
 
             Spacer(Modifier.weight(1f))
 
-            // Artwork Card (supports animated GIF!)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.84f)
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(palette.surface30)
-                    .border(1.5.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(30.dp))
-                    .clickable { artPicker.launch(arrayOf("image/*")) },
-                contentAlignment = Alignment.Center
-            ) {
-                if (!customArtUri.isNullOrBlank()) {
-                    AsyncImage(model = customArtUri, contentDescription = "Cover Art", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Icon(Play8Icons.Headphones, contentDescription = null, tint = palette.accent, modifier = Modifier.size(96.dp))
-                }
+            if (showLyrics) {
+                // Synced Lyrics (.lrc) Panel
                 Box(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(310.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(palette.surface30.copy(alpha = 0.72f))
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(22.dp))
+                        .padding(16.dp)
                 ) {
-                    Text(activePreset.label, color = palette.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    if (lyrics.isEmpty()) {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Play8Icons.Lyrics, null, tint = palette.accent, modifier = Modifier.size(40.dp))
+                            Text("No .lrc lyrics loaded", color = Play8TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            FilterPill("Load .lrc File", selected = true) { lrcPicker.launch(arrayOf("*/*")) }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = lyricListState,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            itemsIndexed(lyrics) { idx, line ->
+                                val active = idx == activeLyricIndex
+                                Text(
+                                    line.text,
+                                    color = if (active) palette.accent else Play8TextSecondary.copy(alpha = 0.65f),
+                                    fontSize = if (active) 18.sp else 14.sp,
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { viewModel.seekTo(line.timestampMs) }
+                                        .padding(vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Album Art + Real-Time Visualizer Ring!
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.86f)
+                        .aspectRatio(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (visualizerEnabled) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val baseRadius = size.minDimension * 0.42f
+                            val bars = 48
+                            for (i in 0 until bars) {
+                                val angle = (2.0 * PI * i / bars).toFloat()
+                                val amp = if (isPlaying) {
+                                    (sin(phase * 2f + i * 0.55f) * 0.5f + 0.5f) * 26f +
+                                        (sin(phase * 3f - i * 0.35f) * 0.5f + 0.5f) * 14f
+                                } else 5f
+                                val x1 = cx + cos(angle) * baseRadius
+                                val y1 = cy + sin(angle) * baseRadius
+                                val x2 = cx + cos(angle) * (baseRadius + amp)
+                                val y2 = cy + sin(angle) * (baseRadius + amp)
+                                drawLine(
+                                    color = if (i % 3 == 0) palette.accent else palette.accent.copy(alpha = 0.45f),
+                                    start = Offset(x1, y1),
+                                    end = Offset(x2, y2),
+                                    strokeWidth = 5f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize(0.76f)
+                            .clip(CircleShape)
+                            .background(palette.surface30)
+                            .border(2.dp, palette.accent.copy(alpha = 0.55f), CircleShape)
+                            .clickable { artPicker.launch(arrayOf("image/*")) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!customArtUri.isNullOrBlank()) {
+                            AsyncImage(model = customArtUri, contentDescription = "Cover Art", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Icon(Play8Icons.Headphones, contentDescription = null, tint = palette.accent, modifier = Modifier.size(84.dp))
+                        }
+                    }
                 }
             }
 
             Spacer(Modifier.weight(1f))
 
-            // Icon Action Row (PLAYit style: Favorite, Equalizer/Effects, Timer, Queue)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                GlassCircleButton(
-                    if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    "Favorite", active = isFav, size = 44.dp
-                ) { current?.let { viewModel.toggleFavorite(it, isFav) } }
-                GlassCircleButton(Play8Icons.Equalizer, "Effects", active = activePreset.name != "FLAT", size = 44.dp) { onOpenEqualizer() }
-                GlassCircleButton(Play8Icons.Timer, "Timer", active = sleepMin > 0, size = 44.dp) { sleepDialog = true }
-                GlassCircleButton(Play8Icons.Queue, "Queue", active = showQueueSheet, size = 44.dp) { showQueueSheet = true }
+            // Compact Badge Row: Speed/Pitch Memory, Crossfade, Preset
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterPill("${String.format("%.2f", playbackSpeed)}×", selected = playbackSpeed != 1.0f) { speedDialog = true }
+                FilterPill(activePreset.label, selected = activePreset.name != "FLAT") { onOpenEqualizer() }
+                if (crossfadeMs > 0) FilterPill("Fade ${crossfadeMs / 1000}s", selected = true) { viewModel.setCrossfadeMs(0) }
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // Seek Bar
+            // Action Row: Fav, Lyrics, Visualizer, Sleep, Queue
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                GlassCircleButton(
+                    if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    "Favorite", active = isFav, size = 42.dp
+                ) { current?.let { viewModel.toggleFavorite(it, isFav) } }
+                GlassCircleButton(Play8Icons.Lyrics, "Lyrics", active = showLyrics, size = 42.dp) { showLyrics = !showLyrics }
+                GlassCircleButton(Play8Icons.Wave, "Visualizer", active = visualizerEnabled, size = 42.dp) { viewModel.setVisualizerEnabled(!visualizerEnabled) }
+                GlassCircleButton(Play8Icons.Timer, "Timer", active = sleepMin > 0, size = 42.dp) { sleepDialog = true }
+                GlassCircleButton(Play8Icons.Queue, "Queue", active = showQueueSheet, size = 42.dp) { showQueueSheet = true }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             Slider(
                 value = (displayPos.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f),
                 onValueChange = { scrubbing = true; scrubPos = (it * safeDur).toLong() },
                 onValueChangeFinished = { viewModel.seekTo(scrubPos); scrubbing = false },
-                colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent, inactiveTrackColor = Color.White.copy(alpha = 0.22f))
+                colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent, inactiveTrackColor = palette.borderSubtle)
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatDuration(displayPos), color = Play8TextSecondary, fontSize = 12.sp)
                 Text(formatDuration(safeDur), color = Play8TextSecondary, fontSize = 12.sp)
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // Bottom Transport Row (icon-only cycling PlayMode button — NO text labels!)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 GlassCircleButton(modeIcon, "Play Mode", active = playMode != PlayMode.SERIAL, size = 44.dp) { viewModel.cyclePlayMode() }
                 GlassCircleButton(Play8Icons.SkipPrev, "Prev", size = 50.dp) { viewModel.playPrevious() }
                 Box(
-                    modifier = Modifier.size(68.dp).clip(CircleShape).background(palette.accent).clickable { viewModel.togglePlayPause() },
+                    modifier = Modifier.size(66.dp).clip(CircleShape).background(palette.accent).clickable { viewModel.togglePlayPause() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(if (isPlaying) Play8Icons.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(34.dp))
@@ -216,10 +364,9 @@ fun AudioPlayerScreen(
                 GlassCircleButton(Play8Icons.SkipNext, "Next", size = 50.dp) { viewModel.playNext() }
                 GlassCircleButton(Play8Icons.FastForward, "+10s", size = 44.dp) { viewModel.skipBy(10_000L) }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
         }
 
-        // Slide-up Queue Sheet (1000543679.png style!)
         AnimatedVisibility(
             visible = showQueueSheet,
             enter = slideInVertically { it },
@@ -230,9 +377,9 @@ fun AudioPlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(420.dp)
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .background(palette.surface30.copy(alpha = 0.98f))
-                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .padding(16.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -256,7 +403,7 @@ fun AudioPlayerScreen(
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(track.title, color = if (active) palette.accent else Play8TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(track.folderName, color = Play8TextSecondary, fontSize = 11.sp, maxLines = 1)
+                                Text(track.artistName.ifBlank { track.folderName }, color = Play8TextSecondary, fontSize = 11.sp, maxLines = 1)
                             }
                             Text(formatDuration(track.durationMs), color = Play8TextSecondary, fontSize = 11.sp)
                         }
@@ -264,6 +411,48 @@ fun AudioPlayerScreen(
                 }
             }
         }
+    }
+
+    if (speedDialog) {
+        AlertDialog(
+            onDismissRequest = { speedDialog = false },
+            containerColor = palette.surface30,
+            title = { Text("Speed, Pitch & Crossfade", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Speed: ${String.format("%.2f", playbackSpeed)}× (remembered per track)", color = Play8TextPrimary, fontSize = 12.sp)
+                    Slider(
+                        value = playbackSpeed,
+                        onValueChange = { viewModel.setPlaybackSpeed(it) },
+                        valueRange = 0.5f..2.5f,
+                        colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent)
+                    )
+                    Text("Pitch: ${String.format("%.2f", playbackPitch)}×", color = Play8TextPrimary, fontSize = 12.sp)
+                    Slider(
+                        value = playbackPitch,
+                        onValueChange = { viewModel.setPlaybackPitch(it) },
+                        valueRange = 0.6f..1.8f,
+                        colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent)
+                    )
+                    Text("Crossfade: ${if (crossfadeMs == 0) "Off (Gapless)" else "${crossfadeMs / 1000}s"}", color = Play8TextPrimary, fontSize = 12.sp)
+                    Slider(
+                        value = (crossfadeMs / 1000).toFloat(),
+                        onValueChange = { viewModel.setCrossfadeMs(it.toInt() * 1000) },
+                        valueRange = 0f..8f,
+                        steps = 7,
+                        colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.setPlaybackSpeed(1f); viewModel.setPlaybackPitch(1f); speedDialog = false }) {
+                    Text("Reset 1×", color = Play8TextSecondary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { speedDialog = false }) { Text("Done", color = palette.accent, fontWeight = FontWeight.Bold) }
+            }
+        )
     }
 
     if (sleepDialog) {

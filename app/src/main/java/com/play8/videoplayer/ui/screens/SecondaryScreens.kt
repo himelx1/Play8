@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.play8.videoplayer.data.model.AudioConvertFormat
+import com.play8.videoplayer.data.model.DoubleTapSkipOptions
+import com.play8.videoplayer.ui.components.MediaInfoDialog
 import com.play8.videoplayer.data.model.EqPreset
 import com.play8.videoplayer.data.model.ResumePolicy
 import com.play8.videoplayer.data.model.VideoFolder
@@ -95,6 +97,10 @@ fun SettingsScreen(viewModel: Play8ViewModel, onOpenSubtitles: () -> Unit, onBac
     val volSens by viewModel.volSens.collectAsState()
     val brightSens by viewModel.brightSens.collectAsState()
     val blacklist by viewModel.blacklist.collectAsState()
+    val doubleTapSkipSec by viewModel.doubleTapSkipSec.collectAsState()
+    val autoHideWatched by viewModel.autoHideWatched.collectAsState()
+    val rememberTrackSpeed by viewModel.rememberTrackSpeed.collectAsState()
+    val crossfadeMs by viewModel.crossfadeMs.collectAsState()
 
     Column(modifier = Modifier.fillMaxSize()) {
         HeaderBar("Settings", onBack)
@@ -132,6 +138,54 @@ fun SettingsScreen(viewModel: Play8ViewModel, onOpenSubtitles: () -> Unit, onBac
                         Slider(value = volSens, onValueChange = viewModel::setVolSensitivity, valueRange = 0.5f..2.5f, colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent))
                         Text("Brightness: ${String.format("%.1f", brightSens)}×", color = Play8TextSecondary, fontSize = 12.sp)
                         Slider(value = brightSens, onValueChange = viewModel::setBrightSensitivity, valueRange = 0.5f..2.5f, colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent))
+                    }
+                }
+            }
+            item {
+                DarkCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Double-Tap Edge Skip", color = Play8TextPrimary, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DoubleTapSkipOptions.forEach { sec ->
+                                FilterPill("${sec}s", selected = doubleTapSkipSec == sec) { viewModel.setDoubleTapSkipSec(sec) }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                DarkCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-Hide Watched Videos", color = Play8TextPrimary, fontWeight = FontWeight.Bold)
+                            Text("Hide videos once 90%+ completed", color = Play8TextSecondary, fontSize = 12.sp)
+                        }
+                        Switch(checked = autoHideWatched, onCheckedChange = viewModel::setAutoHideWatched)
+                    }
+                }
+            }
+            item {
+                DarkCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Remember Audio Speed / Pitch", color = Play8TextPrimary, fontWeight = FontWeight.Bold)
+                            Text("Save speed separately per story or song", color = Play8TextSecondary, fontSize = 12.sp)
+                        }
+                        Switch(checked = rememberTrackSpeed, onCheckedChange = viewModel::setRememberTrackSpeed)
+                    }
+                }
+            }
+            item {
+                DarkCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Audio Crossfade: ${if (crossfadeMs == 0) "Gapless (Off)" else "${crossfadeMs / 1000}s"}", color = Play8TextPrimary, fontWeight = FontWeight.Bold)
+                        Slider(
+                            value = (crossfadeMs / 1000).toFloat(),
+                            onValueChange = { viewModel.setCrossfadeMs(it.toInt() * 1000) },
+                            valueRange = 0f..8f,
+                            steps = 7,
+                            colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent)
+                        )
                     }
                 }
             }
@@ -449,6 +503,20 @@ fun PlaylistDetailScreen(playlistId: Long, name: String, viewModel: Play8ViewMod
                             Text(v.title, color = Play8TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(formatDuration(v.durationMs), color = Play8TextSecondary, fontSize = 11.sp)
                         }
+                        if (idx > 0) {
+                            Text("↑", color = Play8TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
+                                val next = queue.map { it.uriString }.toMutableList()
+                                java.util.Collections.swap(next, idx, idx - 1)
+                                viewModel.reorderPlaylistItems(playlistId, next)
+                            }.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
+                        if (idx < queue.lastIndex) {
+                            Text("↓", color = Play8TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
+                                val next = queue.map { it.uriString }.toMutableList()
+                                java.util.Collections.swap(next, idx, idx + 1)
+                                viewModel.reorderPlaylistItems(playlistId, next)
+                            }.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
                         IconButton(onClick = { viewModel.removeFromPlaylist(playlistId, v.uriString) }) { Icon(Icons.Default.Delete, null, tint = Play8TextSecondary) }
                     }
                 }
@@ -483,6 +551,20 @@ fun AudioPlaylistDetailScreen(playlistId: Long, name: String, viewModel: Play8Vi
                             Text(track.title, color = Play8TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${track.folderName} • ${formatDuration(track.durationMs)}", color = Play8TextSecondary, fontSize = 11.sp)
                         }
+                        if (idx > 0) {
+                            Text("↑", color = Play8TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
+                                val next = queue.map { it.uriString }.toMutableList()
+                                java.util.Collections.swap(next, idx, idx - 1)
+                                viewModel.reorderAudioPlaylistItems(playlistId, next)
+                            }.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
+                        if (idx < queue.lastIndex) {
+                            Text("↓", color = Play8TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
+                                val next = queue.map { it.uriString }.toMutableList()
+                                java.util.Collections.swap(next, idx, idx + 1)
+                                viewModel.reorderAudioPlaylistItems(playlistId, next)
+                            }.padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
                         IconButton(onClick = { viewModel.removeFromAudioPlaylist(playlistId, track.uriString) }) { Icon(Icons.Default.Delete, null, tint = Play8TextSecondary) }
                     }
                 }
@@ -502,8 +584,8 @@ fun AboutScreen(onBack: () -> Unit) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DarkCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Play8 v4.0", color = palette.accent, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Adaptive frosted glass UI, draggable mini-video popup, MP3/M4A converter to Music/Play8/, 5-band EQ with Lo-Fi & Slowed+Reverb, animated GIF audio covers, Courses & Alarms, and true Private Vault.", color = Play8TextSecondary, fontSize = 13.sp)
+                    Text("Play8 v5.0", color = palette.accent, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Play8 v5: Auto-PiP on minimize, independent Video/Folder/Playlist sort & grid, clipped Course lectures, 1-row player overlay with Audio Boost 200%, Subtitle Sync & Bookmarks, Visualizer Ring & .lrc Lyrics, Light/Dark HEX Theme Studio, Crossfade, and Alarm Ringtone Picker.", color = Play8TextSecondary, fontSize = 13.sp)
                 }
             }
         }

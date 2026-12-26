@@ -2,8 +2,11 @@ package com.play8.videoplayer.ui.screens
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,12 +33,12 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,11 +52,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.play8.videoplayer.data.db.CourseLectureEntity
 import com.play8.videoplayer.data.model.VideoItem
 import com.play8.videoplayer.data.model.formatDuration
 import com.play8.videoplayer.ui.components.AccentPill
@@ -63,6 +69,7 @@ import com.play8.videoplayer.ui.components.FilterPill
 import com.play8.videoplayer.ui.components.GlassCircleButton
 import com.play8.videoplayer.ui.components.Play8Icons
 import com.play8.videoplayer.ui.theme.LocalPlay8Palette
+import com.play8.videoplayer.ui.theme.Play8Danger
 import com.play8.videoplayer.ui.theme.Play8TextPrimary
 import com.play8.videoplayer.ui.theme.Play8TextSecondary
 import com.play8.videoplayer.ui.viewmodel.Play8ViewModel
@@ -71,7 +78,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-// Dedicated full-page Course Creation & Edit Screen (validates >= 30 min!)
 @Composable
 fun CourseEditorScreen(
     video: VideoItem,
@@ -85,7 +91,8 @@ fun CourseEditorScreen(
     val isValidDuration = video.durationMs >= minCourseMs
 
     var courseTitle by remember { mutableStateOf(video.title.substringBeforeLast('.')) }
-    var mode by remember { mutableIntStateOf(0) } // 0 = Fixed Duration, 1 = Custom Chapters
+    var coverUri by remember { mutableStateOf<String?>(null) }
+    var mode by remember { mutableIntStateOf(0) }
     var lectureMinutes by remember { mutableStateOf("20") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var deadlineAtMs by remember { mutableLongStateOf(0L) }
@@ -94,6 +101,13 @@ fun CourseEditorScreen(
     var chTitle by remember { mutableStateOf("") }
     var chStartMin by remember { mutableStateOf("0") }
     var chEndMin by remember { mutableStateOf("15") }
+
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            coverUri = uri.toString()
+        }
+    }
 
     val dateFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
 
@@ -110,10 +124,10 @@ fun CourseEditorScreen(
             Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 DarkCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Play8Icons.Course, null, tint = Color(0xFFFF5252), modifier = Modifier.size(44.dp))
+                        Icon(Play8Icons.Course, null, tint = Play8Danger, modifier = Modifier.size(44.dp))
                         Text("Video too short for a Course", color = Play8TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Text("Courses require a video at least 30 minutes long. This video is ${formatDuration(video.durationMs)}. You can still set a Watch Reminder instead.", color = Play8TextSecondary, fontSize = 13.sp)
-                        AccentPill("Go Back") { onBack() }
+                        AccentPill(label = "Go Back") { onBack() }
                     }
                 }
             }
@@ -124,12 +138,17 @@ fun CourseEditorScreen(
             item {
                 DarkCard(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FastVideoThumbnail(video.uriString, video.title, Modifier.width(96.dp).height(56.dp).clip(RoundedCornerShape(10.dp)))
+                        if (coverUri != null) {
+                            AsyncImage(model = coverUri, contentDescription = "Cover", contentScale = ContentScale.Crop, modifier = Modifier.width(96.dp).height(56.dp).clip(RoundedCornerShape(10.dp)))
+                        } else {
+                            FastVideoThumbnail(video.uriString, video.title, Modifier.width(96.dp).height(56.dp).clip(RoundedCornerShape(10.dp)))
+                        }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(video.title, color = Play8TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("Duration: ${formatDuration(video.durationMs)}", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
+                        FilterPill("Cover", selected = coverUri != null) { coverPicker.launch(arrayOf("image/*")) }
                     }
                 }
             }
@@ -144,7 +163,6 @@ fun CourseEditorScreen(
                 )
             }
 
-            // Date & Time Alarm Reminder Picker
             item {
                 DarkCard(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -188,7 +206,7 @@ fun CourseEditorScreen(
                     val m = lectureMinutes.toIntOrNull() ?: 0
                     if (m > 0) {
                         val estCount = ((video.durationMs / 60_000L) + m - 1) / m
-                        Text("Creates ~$estCount sequential unlocked lectures.", color = Play8TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text("Creates ~$estCount sequential clipped lectures.", color = Play8TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             } else {
@@ -227,20 +245,20 @@ fun CourseEditorScreen(
             }
 
             errorMsg?.let { err ->
-                item { Text(err, color = Color(0xFFFF5252), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                item { Text(err, color = Play8Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             }
 
             item {
-                AccentPill("Save Course", Play8Icons.Course, modifier = Modifier.fillMaxWidth()) {
+                AccentPill(label = "Save Course", icon = Play8Icons.Course, modifier = Modifier.fillMaxWidth()) {
                     if (mode == 0) {
                         val m = lectureMinutes.toIntOrNull() ?: 0
                         if (m < 1 || m > 240) { errorMsg = "Enter 1–240 minutes per lecture."; return@AccentPill }
-                        viewModel.createFixedCourse(video, courseTitle, m, deadlineAtMs)
+                        viewModel.createFixedCourse(video, courseTitle, m, deadlineAtMs, coverUri)
                         Toast.makeText(context, "Course created!", Toast.LENGTH_SHORT).show()
                         onSaved()
                     } else {
                         if (customChapters.isEmpty()) { errorMsg = "Add at least 1 chapter."; return@AccentPill }
-                        viewModel.createCustomCourse(video, courseTitle, customChapters.toList(), deadlineAtMs)
+                        viewModel.createCustomCourse(video, courseTitle, customChapters.toList(), deadlineAtMs, coverUri)
                         Toast.makeText(context, "Course created!", Toast.LENGTH_SHORT).show()
                         onSaved()
                     }
@@ -251,52 +269,13 @@ fun CourseEditorScreen(
 }
 
 @Composable
-fun ReminderDialog(
-    defaultTitle: String,
-    viewModel: Play8ViewModel,
-    onDismiss: () -> Unit
-) {
-    val palette = LocalPlay8Palette.current
-    val context = LocalContext.current
-    var title by remember { mutableStateOf(defaultTitle) }
-    var note by remember { mutableStateOf("") }
-    var minutes by remember { mutableStateOf("60") }
-    var isAlarm by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface30,
-        title = { Text("Set Reminder / Alarm", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true)
-                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, singleLine = true)
-                OutlinedTextField(value = minutes, onValueChange = { minutes = it.filter(Char::isDigit) }, label = { Text("Remind in (minutes)") }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Alarm priority", color = Play8TextPrimary, modifier = Modifier.weight(1f))
-                    Switch(checked = isAlarm, onCheckedChange = { isAlarm = it })
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val m = minutes.toIntOrNull() ?: 60
-                viewModel.scheduleReminder(title.ifBlank { defaultTitle }, note, m.coerceAtLeast(1), isAlarm)
-                Toast.makeText(context, "Reminder set for $m min from now", Toast.LENGTH_SHORT).show()
-                onDismiss()
-            }) { Text("Schedule", color = palette.accent, fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Play8TextSecondary) } }
-    )
-}
-
-@Composable
 fun CourseDetailScreen(
     courseId: Long,
     viewModel: Play8ViewModel,
-    onPlayChapter: (VideoItem, Long) -> Unit,
+    onPlayLecture: (VideoItem, CourseLectureEntity) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val palette = LocalPlay8Palette.current
     val courses by viewModel.courses.collectAsState()
     val allLectures by viewModel.allLectures.collectAsState()
@@ -304,6 +283,14 @@ fun CourseDetailScreen(
     val lectures = remember(allLectures, courseId) { allLectures.filter { it.courseId == courseId }.sortedBy { it.orderIndex } }
     val completedCount = lectures.count { it.completed }
     val progress = if (lectures.isNotEmpty()) completedCount.toFloat() / lectures.size else 0f
+    var moreOpen by remember { mutableStateOf(false) }
+
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && course != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            viewModel.updateCourseCover(course.id, uri.toString())
+        }
+    }
 
     BackHandler { onBack() }
 
@@ -313,16 +300,35 @@ fun CourseDetailScreen(
             Spacer(Modifier.width(12.dp))
             Text(course?.title ?: "Course", color = Play8TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (course != null) {
-                GlassCircleButton(Icons.Default.Delete, "Delete Course", size = 36.dp) {
-                    viewModel.deleteCourse(course); onBack()
+                Box {
+                    GlassCircleButton(Icons.Default.MoreVert, "More", size = 36.dp) { moreOpen = true }
+                    DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }, modifier = Modifier.background(palette.surface30)) {
+                        DropdownMenuItem(
+                            text = { Text("Change Cover", color = Play8TextPrimary) },
+                            leadingIcon = { Icon(Play8Icons.ImageArt, null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                            onClick = { moreOpen = false; coverPicker.launch(arrayOf("image/*")) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete Course", color = Play8Danger) },
+                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = Play8Danger, modifier = Modifier.size(18.dp)) },
+                            onClick = { moreOpen = false; viewModel.deleteCourse(course); onBack() }
+                        )
+                    }
                 }
             }
         }
 
         if (course != null) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!course.coverUri.isNullOrBlank()) {
+                    AsyncImage(
+                        model = course.coverUri,
+                        contentDescription = "Course Cover",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(16.dp))
+                    )
+                }
                 Text("$completedCount / ${lectures.size} lectures completed (${(progress * 100).toInt()}%)", color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(palette.surface30)) {
                     Box(modifier = Modifier.fillMaxWidth(progress).height(8.dp).clip(RoundedCornerShape(4.dp)).background(palette.accent))
                 }
@@ -332,13 +338,14 @@ fun CourseDetailScreen(
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(lectures, key = { _, l -> l.id }) { idx, lec ->
                 val unlocked = idx == 0 || lectures[idx - 1].completed
+                val clipDur = (lec.endMs - lec.startMs).coerceAtLeast(1000L)
                 DarkCard(
                     modifier = Modifier.fillMaxWidth(),
                     highlighted = unlocked && !lec.completed,
                     onClick = if (unlocked && course != null) {
                         {
-                            val v = VideoItem(course.id, "${course.title} • ${lec.title}", course.sourceUri, "", "Course", "", course.totalDurationMs, 0L, 0, 0, 0L)
-                            onPlayChapter(v, lec.startMs)
+                            val v = VideoItem(course.id, lec.title, course.sourceUri, "", "Course", "", course.totalDurationMs, 0L, 0, 0, 0L)
+                            onPlayLecture(v, lec)
                         }
                     } else null
                 ) {
@@ -356,7 +363,7 @@ fun CourseDetailScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(lec.title, color = if (unlocked) Play8TextPrimary else Play8TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text("${formatDuration(lec.startMs)} – ${formatDuration(lec.endMs)}", color = Play8TextSecondary, fontSize = 11.sp)
+                            Text("Length: ${formatDuration(clipDur)} (${formatDuration(lec.startMs)}–${formatDuration(lec.endMs)})", color = Play8TextSecondary, fontSize = 11.sp)
                         }
                         if (unlocked) {
                             FilterPill(if (lec.completed) "Done" else "Mark Done", selected = lec.completed) {

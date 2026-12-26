@@ -5,21 +5,44 @@ import com.play8.videoplayer.data.model.ThemePalette
 import kotlin.random.Random
 
 object ThemeGenerator {
-    // Generates harmonious, high-contrast 60 / 30 / 10 palettes respecting locked slots!
+    // Generates harmonious, high-contrast 60 / 30 / 10 palettes (Light or Dark) respecting locked slots!
     fun generate(
         current: ThemePalette,
         lock60: Boolean,
         lock30: Boolean,
-        lock10: Boolean
+        lock10: Boolean,
+        isLight: Boolean = current.isLight
     ): ThemePalette {
-        val baseHue = if (lock10) hueOf(current.accent10) else Random.nextFloat() * 360f
-        val new60 = if (lock60) current.dominant60 else hsvToArgb(baseHue, Random.nextFloat() * 0.25f + 0.08f, Random.nextFloat() * 0.06f + 0.04f)
-        val new30 = if (lock30) current.secondary30 else hsvToArgb(baseHue, Random.nextFloat() * 0.22f + 0.14f, Random.nextFloat() * 0.08f + 0.16f)
-        val new10 = if (lock10) current.accent10 else {
-            // Vivid high-contrast accent (sat 0.72–0.95, val 0.78–0.98)
-            hsvToArgb(baseHue, Random.nextFloat() * 0.23f + 0.72f, Random.nextFloat() * 0.20f + 0.78f)
+        val baseHue = when {
+            lock10 -> hueOf(current.accent10)
+            lock60 -> hueOf(current.dominant60)
+            else -> Random.nextFloat() * 360f
         }
-        return ThemePalette("Custom 60/30/10", new60, new30, new10)
+        val new60 = if (lock60) current.dominant60 else {
+            if (isLight) hsvToArgb(baseHue, Random.nextFloat() * 0.08f + 0.02f, Random.nextFloat() * 0.04f + 0.94f)
+            else hsvToArgb(baseHue, Random.nextFloat() * 0.24f + 0.08f, Random.nextFloat() * 0.06f + 0.04f)
+        }
+        val new30 = if (lock30) current.secondary30 else {
+            if (isLight) hsvToArgb(baseHue, Random.nextFloat() * 0.06f + 0.01f, 0.99f)
+            else hsvToArgb(baseHue, Random.nextFloat() * 0.20f + 0.14f, Random.nextFloat() * 0.08f + 0.14f)
+        }
+        val new10 = if (lock10) current.accent10 else {
+            if (isLight) hsvToArgb(baseHue, Random.nextFloat() * 0.22f + 0.72f, Random.nextFloat() * 0.22f + 0.56f)
+            else hsvToArgb(baseHue, Random.nextFloat() * 0.23f + 0.72f, Random.nextFloat() * 0.20f + 0.78f)
+        }
+        return ThemePalette(
+            name = if (isLight) "Custom Light" else "Custom Dark",
+            dominant60 = new60,
+            secondary30 = new30,
+            accent10 = new10,
+            isLight = isLight
+        )
+    }
+
+    fun parseHex(raw: String): Long? {
+        val cleaned = raw.trim().removePrefix("#").uppercase()
+        if (cleaned.length != 6 || !cleaned.all { it in '0'..'9' || it in 'A'..'F' }) return null
+        return runCatching { ("FF$cleaned").toLong(16) }.getOrNull()
     }
 
     private fun hueOf(argb: Long): Float {

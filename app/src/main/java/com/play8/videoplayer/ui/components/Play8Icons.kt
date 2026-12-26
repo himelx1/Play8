@@ -295,4 +295,77 @@ object Play8Icons {
             lineTo(12f, 13.41f); lineTo(17.59f, 19f); lineTo(19f, 17.59f); lineTo(13.41f, 12f); close()
         }
     } }
+
+
+    val AspectRatio by lazy { v("AspectRatio") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(19f, 12f); horizontalLineTo(17f); verticalLineTo(15f); horizontalLineTo(14f); verticalLineTo(17f); horizontalLineTo(19f); close()
+            moveTo(7f, 9f); horizontalLineTo(10f); verticalLineTo(7f); horizontalLineTo(5f); verticalLineTo(12f); horizontalLineTo(7f); close()
+            moveTo(21f, 3f); horizontalLineTo(3f); curveTo(1.9f, 3f, 1f, 3.9f, 1f, 5f); verticalLineTo(19f)
+            curveTo(1f, 20.1f, 1.9f, 21f, 3f, 21f); horizontalLineTo(21f); curveTo(22.1f, 21f, 23f, 20.1f, 23f, 19f)
+            verticalLineTo(5f); curveTo(23f, 3.9f, 22.1f, 3f, 21f, 3f); close()
+            moveTo(21f, 19f); horizontalLineTo(3f); verticalLineTo(5f); horizontalLineTo(21f); close()
+        }
+    } }
+
+    val Bookmark by lazy { v("Bookmark") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(17f, 3f); horizontalLineTo(7f); curveTo(5.9f, 3f, 5f, 3.9f, 5f, 5f); verticalLineTo(21f)
+            lineTo(12f, 18f); lineTo(19f, 21f); verticalLineTo(5f); curveTo(19f, 3.9f, 18.1f, 3f, 17f, 3f); close()
+        }
+    } }
+
+    val Lyrics by lazy { v("Lyrics") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(3f, 5f); horizontalLineTo(15f); verticalLineTo(7.2f); horizontalLineTo(3f); close()
+            moveTo(3f, 9.5f); horizontalLineTo(15f); verticalLineTo(11.7f); horizontalLineTo(3f); close()
+            moveTo(3f, 14f); horizontalLineTo(11f); verticalLineTo(16.2f); horizontalLineTo(3f); close()
+            moveTo(18f, 9f); verticalLineTo(16.5f); curveTo(17.5f, 16.2f, 16.9f, 16f, 16.2f, 16f)
+            curveTo(14.7f, 16f, 13.5f, 17.1f, 13.5f, 18.5f); curveTo(13.5f, 19.9f, 14.7f, 21f, 16.2f, 21f)
+            curveTo(17.8f, 21f, 19f, 19.9f, 19f, 18.5f); verticalLineTo(11.5f); horizontalLineTo(22f); verticalLineTo(9f); close()
+        }
+    } }
+
+    val Pin by lazy { v("Pin") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(16f, 3f); horizontalLineTo(8f); verticalLineTo(5f); horizontalLineTo(9.5f); verticalLineTo(11f)
+            lineTo(7f, 13.5f); verticalLineTo(15.5f); horizontalLineTo(11f); verticalLineTo(21f); lineTo(12f, 22f)
+            lineTo(13f, 21f); verticalLineTo(15.5f); horizontalLineTo(17f); verticalLineTo(13.5f)
+            lineTo(14.5f, 11f); verticalLineTo(5f); horizontalLineTo(16f); close()
+        }
+    } }
+
+    val DragHandle by lazy { v("DragHandle") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(4f, 8.5f); horizontalLineTo(20f); verticalLineTo(10.5f); horizontalLineTo(4f); close()
+            moveTo(4f, 13.5f); horizontalLineTo(20f); verticalLineTo(15.5f); horizontalLineTo(4f); close()
+        }
+    } }
+
+    val AudioBoost by lazy { v("AudioBoost") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(3f, 9f); verticalLineTo(15f); horizontalLineTo(7f); lineTo(12f, 20f); verticalLineTo(4f); lineTo(7f, 9f); close()
+            moveTo(15f, 8f); horizontalLineTo(17f); verticalLineTo(16f); horizontalLineTo(15f); close()
+            moveTo(19f, 5f); horizontalLineTo(21f); verticalLineTo(19f); horizontalLineTo(19f); close()
+        }
+    } }
+
+    val Wave by lazy { v("Wave") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(3f, 10f); horizontalLineTo(5.2f); verticalLineTo(14f); horizontalLineTo(3f); close()
+            moveTo(7f, 6f); horizontalLineTo(9.2f); verticalLineTo(18f); horizontalLineTo(7f); close()
+            moveTo(11f, 3f); horizontalLineTo(13.2f); verticalLineTo(21f); horizontalLineTo(11f); close()
+            moveTo(15f, 7f); horizontalLineTo(17.2f); verticalLineTo(17f); horizontalLineTo(15f); close()
+            moveTo(19f, 10f); horizontalLineTo(21.2f); verticalLineTo(14f); horizontalLineTo(19f); close()
+        }
+    } }
+
+    val Info by lazy { v("Info") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(12f, 2f); curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f); curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+            curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f); curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f); close()
+            moveTo(11f, 7f); horizontalLineTo(13f); verticalLineTo(9f); horizontalLineTo(11f); close()
+            moveTo(11f, 11f); horizontalLineTo(13f); verticalLineTo(17f); horizontalLineTo(11f); close()
+        }
+    } }
 }

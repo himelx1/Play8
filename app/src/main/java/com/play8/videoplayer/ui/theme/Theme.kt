@@ -3,6 +3,7 @@ package com.play8.videoplayer.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -16,8 +17,12 @@ import com.play8.videoplayer.data.model.ThemePalette
 
 val LocalPlay8Palette = staticCompositionLocalOf { DefaultPalettes[0] }
 
-val Play8TextPrimary = Color(0xFFFFFFFF)
-val Play8TextSecondary = Color(0xFFB0B7C0)
+val Play8TextPrimary: Color
+    @Composable get() = LocalPlay8Palette.current.textPrimary
+
+val Play8TextSecondary: Color
+    @Composable get() = LocalPlay8Palette.current.textSecondary
+
 val Play8Danger = Color(0xFFFF4D4D)
 
 private val Play8Type = Typography(
@@ -30,16 +35,29 @@ private val Play8Type = Typography(
 
 @Composable
 fun Play8Theme(palette: ThemePalette, content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
-        primary = palette.accent,
-        secondary = palette.accent,
-        background = palette.bg60,
-        surface = palette.surface30,
-        onPrimary = palette.onAccent,
-        onBackground = Play8TextPrimary,
-        onSurface = Play8TextPrimary,
-        onSurfaceVariant = Play8TextSecondary
-    )
+    val scheme = if (palette.isLight) {
+        lightColorScheme(
+            primary = palette.accent,
+            secondary = palette.accent,
+            background = palette.bg60,
+            surface = palette.surface30,
+            onPrimary = palette.onAccent,
+            onBackground = palette.textPrimary,
+            onSurface = palette.textPrimary,
+            onSurfaceVariant = palette.textSecondary
+        )
+    } else {
+        darkColorScheme(
+            primary = palette.accent,
+            secondary = palette.accent,
+            background = palette.bg60,
+            surface = palette.surface30,
+            onPrimary = palette.onAccent,
+            onBackground = palette.textPrimary,
+            onSurface = palette.textPrimary,
+            onSurfaceVariant = palette.textSecondary
+        )
+    }
     CompositionLocalProvider(LocalPlay8Palette provides palette) {
         MaterialTheme(colorScheme = scheme, typography = Play8Type, content = content)
     }

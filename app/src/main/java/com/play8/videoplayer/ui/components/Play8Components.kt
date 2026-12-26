@@ -1,7 +1,15 @@
 package com.play8.videoplayer.ui.components
 
+import android.app.Activity
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.view.LayoutInflater
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -31,9 +39,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,42 +79,53 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFramePercent
 import com.play8.videoplayer.R
+import com.play8.videoplayer.data.model.VideoFolder
+import com.play8.videoplayer.data.model.VideoItem
+import com.play8.videoplayer.data.model.formatDuration
+import com.play8.videoplayer.data.model.formatFileSize
 import com.play8.videoplayer.ui.theme.LocalPlay8Palette
 import com.play8.videoplayer.ui.theme.Play8TextPrimary
 import com.play8.videoplayer.ui.theme.Play8TextSecondary
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
-// Auto-adaptive frosted glass: dense crisp opacity so scrolled text never bleeds through!
+// Auto-adaptive frosted glass: Light & Dark aware
 @Composable
 fun AdaptiveGlassSurface(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 28.dp,
+    cornerRadius: Dp = 18.dp,
     borderColor: Color? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable () -> Unit
 ) {
     val palette = LocalPlay8Palette.current
     val shape = RoundedCornerShape(cornerRadius)
-    val rim = borderColor ?: Color.White.copy(alpha = 0.14f)
+    val rim = borderColor ?: palette.borderSubtle
 
     Box(
         modifier = modifier
-            .shadow(14.dp, shape, ambientColor = Color.Black.copy(alpha = 0.6f), spotColor = Color.Black.copy(alpha = 0.6f))
+            .shadow(12.dp, shape, ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.45f))
             .clip(shape)
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(palette.surface30.copy(alpha = 0.80f))
-                    .blur(18.dp)
+                    .background(palette.surface30.copy(alpha = if (palette.isLight) 0.90f else 0.84f))
+                    .blur(16.dp)
             )
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.08f), palette.bg60.copy(alpha = 0.68f))
+                            listOf(
+                                if (palette.isLight) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.06f),
+                                palette.bg60.copy(alpha = if (palette.isLight) 0.82f else 0.74f)
+                            )
                         )
                     )
                     .border(1.dp, rim, shape)
@@ -127,15 +152,15 @@ fun AdaptiveGlassSurface(
 @Composable
 fun DarkCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 16.dp,
     highlighted: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val palette = LocalPlay8Palette.current
     val shape = RoundedCornerShape(cornerRadius)
-    val bg = if (highlighted) palette.accent.copy(alpha = 0.14f) else palette.surface30.copy(alpha = 0.62f)
-    val border = if (highlighted) palette.accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.07f)
+    val bg = if (highlighted) palette.accent.copy(alpha = 0.14f) else palette.surface30.copy(alpha = if (palette.isLight) 0.95f else 0.70f)
+    val border = if (highlighted) palette.accent.copy(alpha = 0.65f) else palette.borderSubtle
     Box(
         modifier = modifier
             .clip(shape)
@@ -145,6 +170,71 @@ fun DarkCard(
         contentAlignment = Alignment.CenterStart
     ) {
         content()
+    }
+}
+
+// Reference-matched sleek Album / Track card (matches 1000543710.png!)
+@Composable
+fun AlbumTrackCard(
+    title: String,
+    subtitle: String,
+    artUri: String?,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    menuContent: @Composable () -> Unit = {}
+) {
+    val palette = LocalPlay8Palette.current
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (highlighted) palette.accent.copy(alpha = 0.16f) else palette.surface30.copy(alpha = if (palette.isLight) 0.96f else 0.78f))
+            .border(1.dp, if (highlighted) palette.accent.copy(alpha = 0.6f) else palette.borderSubtle, shape)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            AudioArtworkThumb(artUri = artUri, modifier = Modifier.size(54.dp), cornerRadius = 11.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    title,
+                    color = Play8TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    subtitle,
+                    color = Play8TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable { onMoreClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "More",
+                        tint = Play8TextPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                menuContent()
+            }
+        }
     }
 }
 
@@ -164,11 +254,11 @@ fun GlassCircleButton(
             .size(size)
             .clip(CircleShape)
             .background(
-                if (active) palette.accent.copy(alpha = 0.24f) else palette.surface30.copy(alpha = 0.72f)
+                if (active) palette.accent.copy(alpha = 0.24f) else palette.surface30.copy(alpha = 0.78f)
             )
             .border(
                 1.dp,
-                if (active) palette.accent.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.12f),
+                if (active) palette.accent.copy(alpha = 0.8f) else palette.borderSubtle,
                 CircleShape
             )
             .clickable { onClick() },
@@ -193,7 +283,7 @@ fun AccentPill(
     val palette = LocalPlay8Palette.current
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(14.dp))
             .background(palette.accent)
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 9.dp),
@@ -217,12 +307,12 @@ fun FilterPill(
     val palette = LocalPlay8Palette.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) palette.accent else palette.surface30.copy(alpha = 0.7f))
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) palette.accent else palette.surface30.copy(alpha = 0.75f))
             .border(
                 1.dp,
-                if (selected) palette.accent else Color.White.copy(alpha = 0.10f),
-                RoundedCornerShape(50)
+                if (selected) palette.accent else palette.borderSubtle,
+                RoundedCornerShape(12.dp)
             )
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -291,7 +381,7 @@ fun AudioArtworkThumb(
 
 data class NavTab(val index: Int, val label: String, val icon: ImageVector)
 
-// Fixed symmetric Floating Pill Bottom Navigation Bar!
+// v5 Rounded-Rectangle Floating Bottom Navigation Bar (NO oversized pill!)
 @Composable
 fun FloatingPillBottomNav(
     tabs: List<NavTab>,
@@ -303,17 +393,17 @@ fun FloatingPillBottomNav(
     AdaptiveGlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
-            .height(62.dp),
-        cornerRadius = 31.dp,
-        borderColor = Color.White.copy(alpha = 0.14f)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .height(60.dp),
+        cornerRadius = 18.dp,
+        borderColor = palette.borderSubtle
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             tabs.forEach { tab ->
                 val selected = tab.index == selectedIndex
@@ -321,14 +411,14 @@ fun FloatingPillBottomNav(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(25.dp))
+                        .clip(RoundedCornerShape(13.dp))
                         .background(
                             if (selected) palette.accent.copy(alpha = 0.22f) else Color.Transparent
                         )
                         .border(
                             width = if (selected) 1.dp else 0.dp,
                             color = if (selected) palette.accent.copy(alpha = 0.55f) else Color.Transparent,
-                            shape = RoundedCornerShape(25.dp)
+                            shape = RoundedCornerShape(13.dp)
                         )
                         .clickable { onSelect(tab.index) },
                     contentAlignment = Alignment.Center
@@ -341,7 +431,7 @@ fun FloatingPillBottomNav(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
                             tint = if (selected) palette.accent else Play8TextSecondary,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         if (selected) {
                             Text(
@@ -359,7 +449,6 @@ fun FloatingPillBottomNav(
     }
 }
 
-// PLAYit-style compact solid-glass Audio Mini-Player Bar
 @Composable
 fun MiniNowPlayingBar(
     title: String,
@@ -376,9 +465,9 @@ fun MiniNowPlayingBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(palette.surface30.copy(alpha = 0.97f))
-            .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+            .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
             .clickable { onOpenAudio() }
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
@@ -403,7 +492,7 @@ fun MiniNowPlayingBar(
             }
             Spacer(Modifier.width(6.dp))
             Box(
-                modifier = Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).clickable { onClose() },
+                modifier = Modifier.size(30.dp).clip(CircleShape).background(palette.borderSubtle).clickable { onClose() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Close, contentDescription = "Close", tint = Play8TextSecondary, modifier = Modifier.size(16.dp))
@@ -412,7 +501,6 @@ fun MiniNowPlayingBar(
     }
 }
 
-// In-app draggable Floating Mini-Video Popup Window!
 @OptIn(UnstableApi::class)
 @Composable
 fun FloatingVideoPopup(
@@ -458,7 +546,6 @@ fun FloatingVideoPopup(
                     update = { pv -> if (pv.player !== controller) pv.player = controller },
                     modifier = Modifier.fillMaxSize()
                 )
-                // Top close button
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -497,6 +584,165 @@ fun FloatingVideoPopup(
     }
 }
 
+// Real Device Info Dialog for Videos, Audio, and Folders
+@Composable
+fun MediaInfoDialog(
+    video: VideoItem? = null,
+    folder: VideoFolder? = null,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalPlay8Palette.current
+    val dateFmt = remember { SimpleDateFormat("MMM dd, yyyy  HH:mm", Locale.getDefault()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface30,
+        title = { Text(if (folder != null) "Folder Info" else "Media Info", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (video != null) {
+                    InfoRow("Name", video.title)
+                    InfoRow("Format", video.title.substringAfterLast('.', "unknown").uppercase())
+                    if (video.width > 0 && video.height > 0) InfoRow("Resolution", "${video.width} × ${video.height}")
+                    InfoRow("Duration", formatDuration(video.durationMs))
+                    InfoRow("Size", formatFileSize(video.sizeBytes))
+                    if (video.dateAddedSec > 0L) InfoRow("Added", dateFmt.format(Date(video.dateAddedSec * 1000L)))
+                    InfoRow("Path", video.path.ifBlank { video.uriString })
+                } else if (folder != null) {
+                    InfoRow("Name", folder.name)
+                    InfoRow("Items", "${folder.count} videos")
+                    InfoRow("Total Size", formatFileSize(folder.totalSizeBytes))
+                    if (folder.newestDateSec > 0L) InfoRow("Latest Added", dateFmt.format(Date(folder.newestDateSec * 1000L)))
+                    InfoRow("Path", folder.path)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close", color = palette.accent, fontWeight = FontWeight.Bold) }
+        }
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Column {
+        Text(label, color = Play8TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(value, color = Play8TextPrimary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// Real Alarm & Reminder Dialog with Date Picker, Time Picker & Built-in Ringtone Picker!
+@Composable
+fun SmartReminderDialog(
+    initialTitle: String,
+    onDismiss: () -> Unit,
+    onSchedule: (title: String, note: String, triggerMs: Long, isAlarm: Boolean, ringtoneUri: String?) -> Unit
+) {
+    val palette = LocalPlay8Palette.current
+    val context = LocalContext.current
+    var title by remember { mutableStateOf(initialTitle) }
+    var note by remember { mutableStateOf("") }
+    var isAlarm by remember { mutableStateOf(true) }
+
+    val cal = remember {
+        Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1); set(Calendar.SECOND, 0) }
+    }
+    var triggerMs by remember { mutableStateOf(cal.timeInMillis) }
+    var ringtoneUri by remember { mutableStateOf<String?>(null) }
+    var ringtoneName by remember { mutableStateOf("Default Alarm Tone") }
+
+    val ringtoneLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val uri: Uri? = res.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            ringtoneUri = uri?.toString()
+            ringtoneName = if (uri != null) {
+                runCatching { RingtoneManager.getRingtone(context, uri)?.getTitle(context) }.getOrNull() ?: "Selected Tone"
+            } else "Silent"
+        }
+    }
+
+    val dateFmt = remember { SimpleDateFormat("EEE, MMM dd yyyy", Locale.getDefault()) }
+    val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface30,
+        title = { Text("Set Alarm / Reminder", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                // Date Picker Row
+                DarkCard(onClick = {
+                    val c = Calendar.getInstance().apply { timeInMillis = triggerMs }
+                    DatePickerDialog(context, { _, y, m, d ->
+                        c.set(Calendar.YEAR, y); c.set(Calendar.MONTH, m); c.set(Calendar.DAY_OF_MONTH, d)
+                        triggerMs = c.timeInMillis
+                    }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Date", color = Play8TextSecondary, fontSize = 12.sp)
+                        Text(dateFmt.format(Date(triggerMs)), color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Time Picker Row
+                DarkCard(onClick = {
+                    val c = Calendar.getInstance().apply { timeInMillis = triggerMs }
+                    TimePickerDialog(context, { _, h, min ->
+                        c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, min); c.set(Calendar.SECOND, 0)
+                        triggerMs = c.timeInMillis
+                    }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), false).show()
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Time", color = Play8TextSecondary, fontSize = 12.sp)
+                        Text(timeFmt.format(Date(triggerMs)), color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Built-in Ringtone Picker
+                DarkCard(onClick = {
+                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, if (isAlarm) RingtoneManager.TYPE_ALARM else RingtoneManager.TYPE_NOTIFICATION)
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                        ringtoneUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
+                    }
+                    runCatching { ringtoneLauncher.launch(intent) }
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ringtone", color = Play8TextSecondary, fontSize = 12.sp)
+                        Text(ringtoneName, color = Play8TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("Alarm Priority", color = Play8TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (isAlarm) "Rings loudly like an alarm" else "Standard notification", color = Play8TextSecondary, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = isAlarm,
+                        onCheckedChange = { isAlarm = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val finalTime = if (triggerMs > System.currentTimeMillis()) triggerMs else System.currentTimeMillis() + 60_000L
+                onSchedule(title.ifBlank { initialTitle }, note, finalTime, isAlarm, ringtoneUri)
+            }) { Text("Save Alarm", color = palette.accent, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = Play8TextSecondary) }
+        }
+    )
+}
+
 @Composable
 fun VideoSkeletonRow() {
     val palette = LocalPlay8Palette.current
@@ -510,11 +756,11 @@ fun VideoSkeletonRow() {
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.surface30.copy(alpha = alpha)).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.width(120.dp).height(68.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.08f)))
+        Box(modifier = Modifier.width(120.dp).height(68.dp).clip(RoundedCornerShape(10.dp)).background(palette.borderSubtle))
         Spacer(Modifier.width(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-            Box(modifier = Modifier.fillMaxWidth(0.8f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.09f)))
-            Box(modifier = Modifier.fillMaxWidth(0.45f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.06f)))
+            Box(modifier = Modifier.fillMaxWidth(0.8f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(palette.borderSubtle))
+            Box(modifier = Modifier.fillMaxWidth(0.45f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(palette.borderSubtle))
         }
     }
 }

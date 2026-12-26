@@ -13,7 +13,8 @@ object ReminderScheduler {
         title: String,
         note: String,
         triggerAtMs: Long,
-        isAlarm: Boolean
+        isAlarm: Boolean,
+        ringtoneUri: String? = null
     ) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, ReminderReceiver::class.java).apply {
@@ -21,6 +22,7 @@ object ReminderScheduler {
             putExtra("title", title)
             putExtra("note", note)
             putExtra("isAlarm", isAlarm)
+            putExtra("ringtoneUri", ringtoneUri)
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -29,7 +31,17 @@ object ReminderScheduler {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         runCatching {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            if (isAlarm) {
+                val showIntent = PendingIntent.getActivity(
+                    context,
+                    id + 50000,
+                    Intent(context, com.play8.videoplayer.ui.MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMs, showIntent), pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            }
         }
     }
 }
