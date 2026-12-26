@@ -1,4 +1,13 @@
 package com.play8.videoplayer.ui.screens
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.play8.videoplayer.util.AppIconManager
 
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -101,10 +110,54 @@ fun SettingsScreen(viewModel: Play8ViewModel, onOpenSubtitles: () -> Unit, onBac
     val autoHideWatched by viewModel.autoHideWatched.collectAsState()
     val rememberTrackSpeed by viewModel.rememberTrackSpeed.collectAsState()
     val crossfadeMs by viewModel.crossfadeMs.collectAsState()
+    val settingsContext = LocalContext.current
+    val currentIconIdx = remember { mutableIntStateOf(AppIconManager.getCurrentIconIndex(settingsContext)) }
+    var pendingIconIdx by remember { mutableStateOf<Int?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         HeaderBar("Settings", onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                DarkCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("App Icon", color = Play8TextPrimary, fontWeight = FontWeight.Bold)
+                        listOf(0..3, 4..7).forEach { rowRange ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                rowRange.forEach { idx ->
+                                    val isActive = currentIconIdx.intValue == idx
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .then(
+                                                if (isActive) {
+                                                    Modifier.border(2.5.dp, palette.accent, RoundedCornerShape(16.dp))
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .clickable {
+                                                if (!isActive) pendingIconIdx = idx
+                                            }
+                                            .padding(if (isActive) 3.dp else 0.dp)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = AppIconManager.previewDrawables[idx]),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(13.dp))
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             item {
                 DarkCard(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -212,6 +265,34 @@ fun SettingsScreen(viewModel: Play8ViewModel, onOpenSubtitles: () -> Unit, onBac
                 }
             }
         }
+    }
+
+    pendingIconIdx?.let { targetIdx ->
+        AlertDialog(
+            onDismissRequest = { pendingIconIdx = null },
+            containerColor = palette.surface30,
+            title = { Text("Change App Icon?", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Play8 will automatically restart to apply the new app icon on your phone.",
+                    color = Play8TextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingIconIdx = null
+                    currentIconIdx.intValue = targetIdx
+                    AppIconManager.switchIconAndRestart(settingsContext, targetIdx)
+                }) {
+                    Text("Confirm & Restart", color = palette.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingIconIdx = null }) {
+                    Text("Cancel", color = Play8TextSecondary)
+                }
+            }
+        )
     }
 }
 
