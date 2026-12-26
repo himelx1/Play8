@@ -35,7 +35,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         val notif = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.mipmap.ic_launcher_0)
             .setContentTitle(if (isAlarm) "⏰ $title" else "🎬 $title")
             .setContentText(note)
             .setStyle(NotificationCompat.BigTextStyle().bigText(note))
