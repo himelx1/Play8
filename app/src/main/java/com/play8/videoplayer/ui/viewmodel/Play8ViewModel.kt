@@ -4,19 +4,25 @@ import android.app.Application
 import android.content.ComponentName
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.play8.videoplayer.Play8App
+import com.play8.videoplayer.data.db.AudioArtworkEntity
+import com.play8.videoplayer.data.db.AudioPlaylistEntity
+import com.play8.videoplayer.data.db.AudioPlaylistItemEntity
 import com.play8.videoplayer.data.db.BlacklistedFolderEntity
 import com.play8.videoplayer.data.db.ConvertedAudioEntity
 import com.play8.videoplayer.data.db.CourseEntity
@@ -28,6 +34,8 @@ import com.play8.videoplayer.data.db.PlaylistItemEntity
 import com.play8.videoplayer.data.db.ReminderEntity
 import com.play8.videoplayer.data.db.StreamHistoryEntity
 import com.play8.videoplayer.data.db.VaultItemEntity
+import com.play8.videoplayer.data.model.AudioConvertFormat
+import com.play8.videoplayer.data.model.EqPreset
 import com.play8.videoplayer.data.model.PlayMode
 import com.play8.videoplayer.data.model.ResumePolicy
 import com.play8.videoplayer.data.model.SortDirection
@@ -47,6 +55,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -78,7 +87,7 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
     private val _bgImageUri = MutableStateFlow(preferences.getBgImageUri())
     private val _bgDimAlpha = MutableStateFlow(preferences.getBgDimAlpha())
 
-    // Playback queue & state (Speed ALWAYS starts at 1.0×!)
+    // Playback queue & state (Speed ALWAYS starts at 1.0x!)
     private val _queue = MutableStateFlow<List<VideoItem>>(emptyList())
     private val _currentIndex = MutableStateFlow(0)
     private val _isPlaying = MutableStateFlow(false)
@@ -86,7 +95,9 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
     private val _durationMs = MutableStateFlow(0L)
     private val _playMode = MutableStateFlow(PlayMode.SERIAL)
     private val _playbackSpeed = MutableStateFlow(1.0f)
+    private val _playbackPitch = MutableStateFlow(1.0f)
     private val _controllerFlow = MutableStateFlow<MediaController?>(null)
+    private val _isMiniVideoPopupVisible = MutableStateFlow(false)
 
     // Resume confirmation dialog state
     private val _pendingResumeMs = MutableStateFlow<Long?>(null)
@@ -96,13 +107,24 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
     // Sleep timer
     private val _sleepRemainingMin = MutableStateFlow(0)
     private var sleepJob: Job? = null
-    // Equalizer
+
+    // Full 5-band Equalizer + BassBoost + PresetReverb + Mood presets
     private val _bassStrength = MutableStateFlow(0)
+    private val _eqBandsDb = MutableStateFlow(listOf(0, 0, 0, 0, 0))
+    private val _reverbEnabled = MutableStateFlow(false)
+    private val _activeEqPreset = MutableStateFlow(EqPreset.FLAT)
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
+    private var presetReverb: PresetReverb? = null
 
+    // Audio Converter
     private val _conversionStatus = MutableStateFlow<String?>(null)
+    private val _conversionProgress = MutableStateFlow(0f)
+    private val _isConverting = MutableStateFlow(false)
+
+    // Android 11+ delete requests (Vault move & multi-select delete)
     private val _pendingVaultDeleteUri = MutableStateFlow<Uri?>(null)
+    private val _pendingBatchDeleteUris = MutableStateFlow<List<Uri>>(emptyList())
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
@@ -130,13 +152,20 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
     val playMode = _playMode.asStateFlow()
     val playbackSpeed = _playbackSpeed.asStateFlow()
     val controllerFlow = _controllerFlow.asStateFlow()
+    val isMiniVideoPopupVisible = _isMiniVideoPopupVisible.asStateFlow()
     val pendingResumeMs = _pendingResumeMs.asStateFlow()
     val abStartMs = _abStartMs.asStateFlow()
     val abEndMs = _abEndMs.asStateFlow()
     val sleepRemainingMin = _sleepRemainingMin.asStateFlow()
     val bassStrength = _bassStrength.asStateFlow()
+    val eqBandsDb = _eqBandsDb.asStateFlow()
+    val reverbEnabled = _reverbEnabled.asStateFlow()
+    val activeEqPreset = _activeEqPreset.asStateFlow()
     val conversionStatus = _conversionStatus.asStateFlow()
+    val conversionProgress = _conversionProgress.asStateFlow()
+    val isConverting = _isConverting.asStateFlow()
     val pendingVaultDeleteUri = _pendingVaultDeleteUri.asStateFlow()
+    val pendingBatchDeleteUris = _pendingBatchDeleteUris.asStateFlow()
 
     val currentVideo: StateFlow<VideoItem?> = combine(_queue, _currentIndex) { q, i ->
         q.getOrNull(i)
@@ -147,6 +176,11 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
     val favorites = dao.observeFavorites().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val playlists = dao.observePlaylists().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val playlistItems = dao.observeAllPlaylistItems().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val audioPlaylists = dao.observeAudioPlaylists().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val audioPlaylistItems = dao.observeAllAudioPlaylistItems().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val audioArtworkMap: StateFlow<Map<String, String>> = dao.observeAudioArtwork()
+        .map { list -> list.associate { it.uriString to it.artworkUri } }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
     val vaultItems = dao.observeVaultItems().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val streamHistory = dao.observeStreamHistory().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val courses = dao.observeCourses().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -194,10 +228,17 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
                     override fun onIsPlayingChanged(playing: Boolean) { _isPlaying.value = playing }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val idx = mc.currentMediaItemIndex
+                        if (_playMode.value == PlayMode.STOP_AFTER && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                            mc.pause()
+                            mc.seekTo(0L)
+                            return
+                        }
                         if (idx in _queue.value.indices) _currentIndex.value = idx
-                        // Always reset speed to 1.0x for each video!
-                        _playbackSpeed.value = 1.0f
-                        mc.setPlaybackSpeed(1.0f)
+                        // Always reset speed to 1.0x for each new item unless EQ preset enforces speed
+                        val preset = _activeEqPreset.value
+                        _playbackSpeed.value = preset.speed
+                        _playbackPitch.value = preset.pitch
+                        mc.playbackParameters = PlaybackParameters(preset.speed, preset.pitch)
                         _abStartMs.value = null
                         _abEndMs.value = null
                     }
@@ -215,6 +256,7 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
         runCatching {
             bassBoost = BassBoost(0, 0).apply { enabled = true }
             equalizer = Equalizer(0, 0).apply { enabled = true }
+            presetReverb = PresetReverb(0, 0).apply { preset = PresetReverb.PRESET_MEDIUMROOM; enabled = false }
         }
     }
 
@@ -252,20 +294,24 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
         val safeIdx = startIndex.coerceIn(0, items.lastIndex)
         _queue.value = items
         _currentIndex.value = safeIdx
-        _playbackSpeed.value = 1.0f // Always start at 1.0x!
+        _isMiniVideoPopupVisible.value = false
+        val target = items[safeIdx]
+        val speed = if (target.isAudio) _activeEqPreset.value.speed else 1.0f
+        val pitch = if (target.isAudio) _activeEqPreset.value.pitch else 1.0f
+        _playbackSpeed.value = speed
+        _playbackPitch.value = pitch
         _abStartMs.value = null
         _abEndMs.value = null
 
         viewModelScope.launch {
-            val target = items[safeIdx]
             val saved = if (target.isNetworkStream || startAtMs != null) 0L else (dao.getHistory(target.uriString)?.positionMs ?: 0L)
             val mc = _controllerFlow.value ?: return@launch
             mc.setMediaItems(items.map { buildMediaItem(it) }, safeIdx, startAtMs ?: 0L)
-            mc.setPlaybackSpeed(1.0f)
+            mc.playbackParameters = PlaybackParameters(speed, pitch)
             applyPlayModeToController(mc, _playMode.value)
             mc.prepare()
 
-            if (startAtMs == null && saved > 3000L && !target.isNetworkStream && saved < target.durationMs - 2000L) {
+            if (startAtMs == null && saved > 3000L && !target.isNetworkStream && !target.isAudio && saved < target.durationMs - 2000L) {
                 when (_resumePolicy.value) {
                     ResumePolicy.ALWAYS_RESUME -> { mc.seekTo(saved); mc.play() }
                     ResumePolicy.ALWAYS_RESTART -> { mc.seekTo(0L); mc.play() }
@@ -280,6 +326,17 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setMiniVideoPopupVisible(visible: Boolean) { _isMiniVideoPopupVisible.value = visible }
+
+    fun stopAndClearQueue() {
+        _controllerFlow.value?.stop()
+        _controllerFlow.value?.clearMediaItems()
+        _queue.value = emptyList()
+        _currentIndex.value = 0
+        _isPlaying.value = false
+        _isMiniVideoPopupVisible.value = false
+    }
+
     fun resolveResumeChoice(resume: Boolean, rememberChoice: Boolean) {
         val pos = _pendingResumeMs.value ?: 0L
         _pendingResumeMs.value = null
@@ -292,10 +349,15 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun buildMediaItem(v: VideoItem): MediaItem {
+        val meta = MediaMetadata.Builder()
+            .setTitle(v.title)
+            .setArtist(v.folderName)
+            .apply { v.albumArtUri?.let { setArtworkUri(Uri.parse(it)) } }
+            .build()
         val b = MediaItem.Builder()
             .setMediaId(v.uriString)
             .setUri(v.uriString)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(v.title).setArtist(v.folderName).build())
+            .setMediaMetadata(meta)
         v.subtitleUriString?.let { sub ->
             val mime = when {
                 sub.endsWith(".vtt", true) -> MimeTypes.TEXT_VTT
@@ -324,12 +386,13 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
         mc.play()
     }
 
-    // Single cycling PlayMode icon: Serial -> Shuffle -> Loop One -> Serial
+    // Single cycling PlayMode icon: Serial -> Shuffle -> Loop One -> Stop After -> Serial
     fun cyclePlayMode() {
         val next = when (_playMode.value) {
             PlayMode.SERIAL -> PlayMode.SHUFFLE
             PlayMode.SHUFFLE -> PlayMode.LOOP_ONE
-            PlayMode.LOOP_ONE -> PlayMode.SERIAL
+            PlayMode.LOOP_ONE -> PlayMode.STOP_AFTER
+            PlayMode.STOP_AFTER -> PlayMode.SERIAL
         }
         _playMode.value = next
         _controllerFlow.value?.let { applyPlayModeToController(it, next) }
@@ -340,6 +403,7 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
             PlayMode.SERIAL -> { mc.shuffleModeEnabled = false; mc.repeatMode = Player.REPEAT_MODE_ALL }
             PlayMode.SHUFFLE -> { mc.shuffleModeEnabled = true; mc.repeatMode = Player.REPEAT_MODE_ALL }
             PlayMode.LOOP_ONE -> { mc.shuffleModeEnabled = false; mc.repeatMode = Player.REPEAT_MODE_ONE }
+            PlayMode.STOP_AFTER -> { mc.shuffleModeEnabled = false; mc.repeatMode = Player.REPEAT_MODE_OFF }
         }
     }
 
@@ -358,7 +422,7 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
     fun setPlaybackSpeed(speed: Float) {
         val clamped = ((speed * 20).toInt() / 20f).coerceIn(0.25f, 4.0f)
         _playbackSpeed.value = clamped
-        _controllerFlow.value?.setPlaybackSpeed(clamped)
+        _controllerFlow.value?.playbackParameters = PlaybackParameters(clamped, _playbackPitch.value)
     }
 
     fun toggleAbPoint() {
@@ -385,10 +449,53 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // 5-band Equalizer + Reverb + Lo-Fi / Slowed+Reverb / Nightcore presets
     fun setBassStrength(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
         _bassStrength.value = clamped
         runCatching { bassBoost?.setStrength(clamped.toShort()) }
+    }
+
+    fun setEqBand(bandIndex: Int, dbLevel: Int) {
+        val updated = _eqBandsDb.value.toMutableList()
+        if (bandIndex in updated.indices) {
+            updated[bandIndex] = dbLevel.coerceIn(-12, 12)
+            _eqBandsDb.value = updated
+            applyEqualizerBands(updated)
+        }
+    }
+
+    fun setReverbEnabled(enabled: Boolean) {
+        _reverbEnabled.value = enabled
+        runCatching {
+            presetReverb?.preset = PresetReverb.PRESET_LARGEHALL
+            presetReverb?.enabled = enabled
+        }
+    }
+
+    fun applyEqPreset(preset: EqPreset) {
+        _activeEqPreset.value = preset
+        _eqBandsDb.value = preset.bandsDb
+        applyEqualizerBands(preset.bandsDb)
+        setBassStrength(preset.bass)
+        setReverbEnabled(preset.reverb)
+        _playbackSpeed.value = preset.speed
+        _playbackPitch.value = preset.pitch
+        _controllerFlow.value?.playbackParameters = PlaybackParameters(preset.speed, preset.pitch)
+    }
+
+    private fun applyEqualizerBands(bandsDb: List<Int>) {
+        runCatching {
+            val eq = equalizer ?: return
+            val count = eq.numberOfBands.toInt()
+            val range = eq.bandLevelRange
+            val minMb = range[0].toInt()
+            val maxMb = range[1].toInt()
+            for (i in 0 until minOf(count, bandsDb.size)) {
+                val mb = (bandsDb[i] * 100).coerceIn(minMb, maxMb)
+                eq.setBandLevel(i.toShort(), mb.toShort())
+            }
+        }
     }
 
     fun refreshMedia() {
@@ -399,6 +506,20 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
             _isScanning.value = false
         }
     }
+
+    fun requestDeleteVideos(videos: List<VideoItem>) {
+        val uris = videos.filter { !it.isNetworkStream && !it.isVaultItem }.map { Uri.parse(it.uriString) }
+        if (uris.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            _pendingBatchDeleteUris.value = uris
+        } else {
+            viewModelScope.launch {
+                uris.forEach { u -> runCatching { app.contentResolver.delete(u, null, null) } }
+                refreshMedia()
+            }
+        }
+    }
+    fun clearPendingBatchDeleteUris() { _pendingBatchDeleteUris.value = emptyList(); refreshMedia() }
 
     fun setSearchQuery(q: String) { _searchQuery.value = q }
     fun setSortOption(o: SortOption) { _sortOption.value = o; preferences.setSortOption(o) }
@@ -459,6 +580,32 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { dao.removeFromPlaylist(playlistId, uri) }
     }
 
+    // Audio Playlists & Stories
+    fun createAudioPlaylist(name: String, isStory: Boolean = false) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            dao.insertAudioPlaylist(AudioPlaylistEntity(name = name.trim(), isStoryCollection = isStory, createdAt = System.currentTimeMillis()))
+        }
+    }
+    fun renameAudioPlaylist(id: Long, newName: String) {
+        if (newName.isBlank()) return
+        viewModelScope.launch { dao.renameAudioPlaylist(id, newName.trim()) }
+    }
+    fun deleteAudioPlaylist(p: AudioPlaylistEntity) { viewModelScope.launch { dao.deleteAudioPlaylist(p) } }
+    fun addToAudioPlaylist(playlistId: Long, a: VideoItem) {
+        viewModelScope.launch {
+            dao.addToAudioPlaylist(AudioPlaylistItemEntity(playlistId, a.uriString, a.title, a.folderName, a.durationMs, System.currentTimeMillis()))
+        }
+    }
+    fun removeFromAudioPlaylist(playlistId: Long, uri: String) {
+        viewModelScope.launch { dao.removeFromAudioPlaylist(playlistId, uri) }
+    }
+
+    // Custom Image / GIF artwork for any audio track
+    fun setAudioArtwork(trackUri: String, artworkUri: String) {
+        viewModelScope.launch { dao.upsertAudioArtwork(AudioArtworkEntity(trackUri, artworkUri)) }
+    }
+
     // Folder Blacklist
     fun hideFolder(folder: VideoFolder) { viewModelScope.launch { dao.blacklistFolder(BlacklistedFolderEntity(folder.path, folder.name)) } }
     fun unhideFolder(path: String) { viewModelScope.launch { dao.unblacklistFolder(path) } }
@@ -482,12 +629,12 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
         e.privateFilePath, "Vault", "vault", e.durationMs, e.sizeBytes, 0, 0, e.addedAt / 1000L, isVaultItem = true
     )
 
-    // Courses (fixed duration OR custom timestamps)
-    fun createFixedCourse(video: VideoItem, courseTitle: String, lectureMinutes: Int) {
-        if (lectureMinutes <= 0 || video.durationMs <= 0L) return
+    // Courses (fixed duration OR custom timestamps + edit + deadline alarm!)
+    fun createFixedCourse(video: VideoItem, courseTitle: String, lectureMinutes: Int, deadlineAtMs: Long = 0L) {
+        if (lectureMinutes <= 0 || video.durationMs < 30 * 60_000L) return
         viewModelScope.launch {
             val courseId = dao.insertCourse(
-                CourseEntity(title = courseTitle.ifBlank { video.title }, sourceUri = video.uriString, sourceTitle = video.title, totalDurationMs = video.durationMs, createdAt = System.currentTimeMillis())
+                CourseEntity(title = courseTitle.ifBlank { video.title }, sourceUri = video.uriString, sourceTitle = video.title, totalDurationMs = video.durationMs, deadlineAtMs = deadlineAtMs, createdAt = System.currentTimeMillis())
             )
             val stepMs = lectureMinutes * 60_000L
             val lectures = mutableListOf<CourseLectureEntity>()
@@ -500,27 +647,41 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
                 idx++
             }
             dao.insertLectures(lectures)
+            if (deadlineAtMs > System.currentTimeMillis()) {
+                ReminderScheduler.schedule(app, (courseId + 9000).toInt(), courseTitle, "Course deadline reminder", deadlineAtMs, true)
+            }
         }
     }
 
-    fun createCustomCourse(video: VideoItem, courseTitle: String, chapters: List<Triple<String, Long, Long>>) {
-        if (chapters.isEmpty()) return
+    fun createCustomCourse(video: VideoItem, courseTitle: String, chapters: List<Triple<String, Long, Long>>, deadlineAtMs: Long = 0L) {
+        if (chapters.isEmpty() || video.durationMs < 30 * 60_000L) return
         viewModelScope.launch {
             val courseId = dao.insertCourse(
-                CourseEntity(title = courseTitle.ifBlank { video.title }, sourceUri = video.uriString, sourceTitle = video.title, totalDurationMs = video.durationMs, createdAt = System.currentTimeMillis())
+                CourseEntity(title = courseTitle.ifBlank { video.title }, sourceUri = video.uriString, sourceTitle = video.title, totalDurationMs = video.durationMs, deadlineAtMs = deadlineAtMs, createdAt = System.currentTimeMillis())
             )
             dao.insertLectures(chapters.mapIndexed { idx, (t, s, e) ->
                 CourseLectureEntity(courseId = courseId, orderIndex = idx, title = t.ifBlank { "Chapter ${idx + 1}" }, startMs = s, endMs = e)
             })
+            if (deadlineAtMs > System.currentTimeMillis()) {
+                ReminderScheduler.schedule(app, (courseId + 9000).toInt(), courseTitle, "Course deadline reminder", deadlineAtMs, true)
+            }
         }
+    }
+
+    fun updateCourse(courseId: Long, newTitle: String, deadlineAtMs: Long) {
+        viewModelScope.launch { dao.updateCourse(courseId, newTitle.trim(), deadlineAtMs) }
     }
 
     fun setLectureCompleted(lectureId: Long, done: Boolean) { viewModelScope.launch { dao.setLectureCompleted(lectureId, done) } }
     fun deleteCourse(c: CourseEntity) { viewModelScope.launch { dao.deleteLecturesForCourse(c.id); dao.deleteCourse(c) } }
 
-    // Reminders / Alarms
+    // Reminders / Alarms (supports both minutesFromNow AND exact epoch timestamp)
     fun scheduleReminder(title: String, note: String, minutesFromNow: Int, isAlarm: Boolean) {
         val triggerMs = System.currentTimeMillis() + minutesFromNow * 60_000L
+        scheduleReminderAt(title, note, triggerMs, isAlarm)
+    }
+
+    fun scheduleReminderAt(title: String, note: String, triggerMs: Long, isAlarm: Boolean) {
         viewModelScope.launch {
             val id = dao.insertReminder(ReminderEntity(title = title, note = note, triggerAtMs = triggerMs, isAlarm = isAlarm))
             ReminderScheduler.schedule(app, id.toInt(), title, note, triggerMs, isAlarm)
@@ -537,31 +698,50 @@ class Play8ViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun deleteStreamHistory(url: String) { viewModelScope.launch { dao.deleteStreamHistory(url) } }
 
-    // Real Video-to-Audio Converter
-    fun convertVideoToAudio(video: VideoItem) {
+    // Real Video-to-Audio Converter (MP3 or M4A, saved publicly to Music/Play8/)
+    fun convertVideoToAudio(uriString: String, title: String, format: AudioConvertFormat) {
+        if (_isConverting.value) return
         viewModelScope.launch {
-            _conversionStatus.value = "Extracting audio from ${video.title}…"
-            val res = AudioConverter.extractAudioToM4a(app, video.uriString, video.title)
-            res.onSuccess { outFile ->
-                dao.insertConvertedAudio(
-                    ConvertedAudioEntity(title = outFile.name, filePath = outFile.absolutePath, durationMs = video.durationMs, sizeBytes = outFile.length(), createdAt = System.currentTimeMillis())
-                )
-                _conversionStatus.value = "Saved ${outFile.name} to Music tab!"
-            }.onFailure { err ->
-                _conversionStatus.value = "Failed: ${err.message ?: "Unsupported format"}"
+            _isConverting.value = true
+            _conversionProgress.value = 0.05f
+            _conversionStatus.value = "Converting $title to ${format.label}…"
+            val res = AudioConverter.extractAudio(app, Uri.parse(uriString), title, format) { p ->
+                _conversionProgress.value = p
             }
+            res.onSuccess { (savedPath, durMs) ->
+                val displayTitle = savedPath.substringAfterLast('/')
+                dao.insertConvertedAudio(
+                    ConvertedAudioEntity(
+                        title = displayTitle,
+                        filePath = savedPath,
+                        durationMs = durMs,
+                        sizeBytes = 0L,
+                        createdAt = System.currentTimeMillis()
+                    )
+                )
+                _conversionStatus.value = "Saved $savedPath"
+                refreshMedia()
+            }.onFailure { err ->
+                _conversionStatus.value = "Failed: ${err.message ?: "Unsupported audio codec"}"
+            }
+            _isConverting.value = false
+            _conversionProgress.value = 0f
         }
     }
     fun clearConversionStatus() { _conversionStatus.value = null }
 
-    fun convertedToVideoItem(c: ConvertedAudioEntity) = VideoItem(
-        -c.id - 50000L, c.title, Uri.fromFile(java.io.File(c.filePath)).toString(), c.filePath,
-        "Converted Audio", "converted", c.durationMs, c.sizeBytes, 0, 0, c.createdAt / 1000L, isAudio = true
-    )
+    fun convertedToVideoItem(c: ConvertedAudioEntity): VideoItem {
+        val uriStr = if (c.filePath.startsWith("/")) Uri.fromFile(java.io.File(c.filePath)).toString() else c.filePath
+        return VideoItem(
+            -c.id - 50000L, c.title, uriStr, c.filePath,
+            "Music/Play8", "converted", c.durationMs, c.sizeBytes, 0, 0, c.createdAt / 1000L, isAudio = true
+        )
+    }
 
     override fun onCleared() {
         equalizer?.release()
         bassBoost?.release()
+        presetReverb?.release()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()
     }

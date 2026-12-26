@@ -49,6 +49,30 @@ data class PlaylistItemEntity(
     val addedAt: Long
 )
 
+@Entity(tableName = "audio_playlists")
+data class AudioPlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val isStoryCollection: Boolean = false,
+    val createdAt: Long
+)
+
+@Entity(tableName = "audio_playlist_items", primaryKeys = ["playlistId", "uriString"])
+data class AudioPlaylistItemEntity(
+    val playlistId: Long,
+    val uriString: String,
+    val title: String,
+    val artist: String = "",
+    val durationMs: Long = 0L,
+    val addedAt: Long
+)
+
+@Entity(tableName = "audio_artwork")
+data class AudioArtworkEntity(
+    @PrimaryKey val uriString: String,
+    val artworkUri: String
+)
+
 @Entity(tableName = "vault_items")
 data class VaultItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -141,7 +165,7 @@ interface Play8Dao {
     @Query("DELETE FROM favorites WHERE uriString = :uri")
     suspend fun removeFavorite(uri: String)
 
-    // Playlists
+    // Video Playlists
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun observePlaylists(): Flow<List<PlaylistEntity>>
 
@@ -162,6 +186,35 @@ interface Play8Dao {
 
     @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND uriString = :uri")
     suspend fun removeFromPlaylist(playlistId: Long, uri: String)
+
+    // Audio Playlists & Stories
+    @Query("SELECT * FROM audio_playlists ORDER BY createdAt DESC")
+    fun observeAudioPlaylists(): Flow<List<AudioPlaylistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAudioPlaylist(playlist: AudioPlaylistEntity): Long
+
+    @Query("UPDATE audio_playlists SET name = :newName WHERE id = :id")
+    suspend fun renameAudioPlaylist(id: Long, newName: String)
+
+    @Delete
+    suspend fun deleteAudioPlaylist(playlist: AudioPlaylistEntity)
+
+    @Query("SELECT * FROM audio_playlist_items")
+    fun observeAllAudioPlaylistItems(): Flow<List<AudioPlaylistItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addToAudioPlaylist(item: AudioPlaylistItemEntity)
+
+    @Query("DELETE FROM audio_playlist_items WHERE playlistId = :playlistId AND uriString = :uri")
+    suspend fun removeFromAudioPlaylist(playlistId: Long, uri: String)
+
+    // Custom Audio Artwork / GIF
+    @Query("SELECT * FROM audio_artwork")
+    fun observeAudioArtwork(): Flow<List<AudioArtworkEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAudioArtwork(entity: AudioArtworkEntity)
 
     // Vault
     @Query("SELECT * FROM vault_items ORDER BY addedAt DESC")
@@ -193,8 +246,8 @@ interface Play8Dao {
     @Delete
     suspend fun deleteCourse(course: CourseEntity)
 
-    @Query("UPDATE courses SET deadlineAtMs = :deadline WHERE id = :courseId")
-    suspend fun updateCourseDeadline(courseId: Long, deadline: Long)
+    @Query("UPDATE courses SET title = :title, deadlineAtMs = :deadline WHERE id = :courseId")
+    suspend fun updateCourse(courseId: Long, title: String, deadline: Long)
 
     @Query("SELECT * FROM course_lectures WHERE courseId = :courseId ORDER BY orderIndex ASC")
     fun observeLectures(courseId: Long): Flow<List<CourseLectureEntity>>
@@ -248,6 +301,9 @@ interface Play8Dao {
         FavoriteEntity::class,
         PlaylistEntity::class,
         PlaylistItemEntity::class,
+        AudioPlaylistEntity::class,
+        AudioPlaylistItemEntity::class,
+        AudioArtworkEntity::class,
         VaultItemEntity::class,
         StreamHistoryEntity::class,
         CourseEntity::class,
@@ -256,7 +312,7 @@ interface Play8Dao {
         ConvertedAudioEntity::class,
         ReminderEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class Play8Database : RoomDatabase() {

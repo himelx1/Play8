@@ -1,7 +1,11 @@
 package com.play8.videoplayer.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,25 +26,31 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,12 +64,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.play8.videoplayer.data.db.CourseEntity
-import com.play8.videoplayer.data.db.PlaybackHistoryEntity
 import com.play8.videoplayer.data.db.PlaylistEntity
 import com.play8.videoplayer.data.model.SortDirection
 import com.play8.videoplayer.data.model.SortOption
@@ -78,6 +89,7 @@ import com.play8.videoplayer.ui.theme.Play8TextPrimary
 import com.play8.videoplayer.ui.theme.Play8TextSecondary
 import com.play8.videoplayer.ui.viewmodel.Play8ViewModel
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoTabScreen(
     viewModel: Play8ViewModel,
@@ -87,9 +99,11 @@ fun VideoTabScreen(
     onOpenFolder: (VideoFolder) -> Unit,
     onOpenPlaylist: (PlaylistEntity) -> Unit,
     onOpenCourse: (CourseEntity) -> Unit,
-    onCreateCourseFor: (VideoItem) -> Unit,
+    onOpenCourseEditor: (VideoItem) -> Unit,
+    onOpenConverter: () -> Unit,
     onScheduleReminderFor: (VideoItem) -> Unit
 ) {
+    val context = LocalContext.current
     val palette = LocalPlay8Palette.current
     val videos by viewModel.videos.collectAsState()
     val folders by viewModel.folders.collectAsState()
@@ -99,499 +113,510 @@ fun VideoTabScreen(
     val playlistItems by viewModel.playlistItems.collectAsState()
     val courses by viewModel.courses.collectAsState()
     val allLectures by viewModel.allLectures.collectAsState()
+    val currentVideo by viewModel.currentVideo.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val sortOption by viewModel.sortOption.collectAsState()
-    val sortDirection by viewModel.sortDirection.collectAsState()
-    val isGridMode by viewModel.isGridMode.collectAsState()
+    val sortDir by viewModel.sortDirection.collectAsState()
+    val isGrid by viewModel.isGridMode.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
 
     var subTab by remember { mutableIntStateOf(0) } // 0=Video, 1=Folder, 2=Playlist
     var searchOpen by remember { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
-    var playlistPickerVideo by remember { mutableStateOf<VideoItem?>(null) }
-    var editPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var addToPlaylistTarget by remember { mutableStateOf<VideoItem?>(null) }
+    var newPlaylistDialog by remember { mutableStateOf(false) }
+    var editPlaylistTarget by remember { mutableStateOf<PlaylistEntity?>(null) }
 
-    val favSet = remember(favorites) { favorites.map { it.uriString }.toSet() }
+    // Long-press multi-select state
+    var selectedUris by remember { mutableStateOf(setOf<String>()) }
+    val inSelectMode = selectedUris.isNotEmpty()
+    val favUris = remember(favorites) { favorites.map { it.uriString }.toSet() }
+
+    fun toggleSelect(uri: String) {
+        selectedUris = if (uri in selectedUris) selectedUris - uri else selectedUris + uri
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
-        // 1. TOP BAR: Play8 logo + Search icon ONLY
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("PLAY", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
-                Text("8", color = palette.accent, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+        // Multi-Select Action Bar OR Normal Top Bar
+        if (inSelectMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surface30.copy(alpha = 0.95f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GlassCircleButton(Icons.Default.Close, "Cancel", size = 34.dp, iconSize = 16.dp) {
+                    selectedUris = emptySet()
+                }
+                Text("${selectedUris.size} selected", color = Play8TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                FilterPill(if (selectedUris.size == videos.size) "None" else "All", selected = false) {
+                    selectedUris = if (selectedUris.size == videos.size) emptySet() else videos.map { it.uriString }.toSet()
+                }
+                if (selectedUris.size == 1) {
+                    val single = videos.firstOrNull { it.uriString in selectedUris }
+                    if (single != null) {
+                        GlassCircleButton(Play8Icons.Bell, "Reminder", size = 34.dp, iconSize = 17.dp) {
+                            onScheduleReminderFor(single)
+                            selectedUris = emptySet()
+                        }
+                        if (single.durationMs >= 30 * 60_000L) {
+                            GlassCircleButton(Play8Icons.Course, "Create Course", active = true, size = 34.dp, iconSize = 17.dp) {
+                                onOpenCourseEditor(single)
+                                selectedUris = emptySet()
+                            }
+                        }
+                    }
+                }
+                GlassCircleButton(Icons.Default.Delete, "Delete", size = 34.dp, iconSize = 17.dp) {
+                    val toDelete = videos.filter { it.uriString in selectedUris }
+                    viewModel.requestDeleteVideos(toDelete)
+                    selectedUris = emptySet()
+                }
             }
-            GlassCircleButton(
-                icon = if (searchOpen) Icons.Default.Close else Icons.Default.Search,
-                contentDescription = "Search",
-                active = searchOpen,
-                size = 38.dp,
-                onClick = { searchOpen = !searchOpen; if (!searchOpen) viewModel.setSearchQuery("") }
-            )
-        }
-
-        if (searchOpen) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = viewModel::setSearchQuery,
-                placeholder = { Text("Search videos or folders…", color = Play8TextSecondary) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent,
-                    unfocusedBorderColor = Color(0x28FFFFFF),
-                    focusedContainerColor = palette.surface30.copy(alpha = 0.6f),
-                    unfocusedContainerColor = palette.surface30.copy(alpha = 0.4f),
-                    focusedTextColor = Play8TextPrimary,
-                    unfocusedTextColor = Play8TextPrimary
-                ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 8.dp)
-            )
+        } else {
+            // Normal Top Bar: PLAY8 Logo + Search Icon ONLY
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (searchOpen) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = viewModel::setSearchQuery,
+                        placeholder = { Text("Search videos or folders…", color = Play8TextSecondary) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        trailingIcon = {
+                            IconButton(onClick = { viewModel.setSearchQuery(""); searchOpen = false }) {
+                                Icon(Icons.Default.Close, contentDescription = "Close", tint = Play8TextPrimary)
+                            }
+                        }
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Text("PLAY", color = Play8TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
+                        Text("8", color = palette.accent, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                    }
+                    GlassCircleButton(Icons.Default.Search, "Search", size = 40.dp) { searchOpen = true }
+                }
+            }
         }
 
         if (!hasStoragePermission) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                DarkCard(modifier = Modifier.padding(28.dp), cornerRadius = 22.dp) {
-                    Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Allow Video Access", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Play8 needs permission to load your videos and thumbnails.", color = Play8TextSecondary, fontSize = 13.sp)
-                        Spacer(Modifier.height(16.dp))
-                        AccentPill(text = "Allow Permission", onClick = onRequestPermission)
-                    }
+            Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Play8Icons.VideoTab, contentDescription = null, tint = palette.accent, modifier = Modifier.size(56.dp))
+                    Text("Allow storage access", color = Play8TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    AccentPill("Grant Permission") { onRequestPermission() }
                 }
             }
-            return
+            return@Column
         }
 
-        // 2. HISTORY / CONTINUE WATCHING ROW
-        if (history.isNotEmpty() && !searchOpen) {
+        // Continue Watching / History horizontal row
+        if (history.isNotEmpty() && searchQuery.isBlank() && !inSelectMode) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(bottom = 10.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(history.take(12), key = { it.uriString }) { entry ->
-                    HistoryThumbCard(entry = entry) {
-                        val found = videos.firstOrNull { it.uriString == entry.uriString }
-                        val idx = videos.indexOfFirst { it.uriString == entry.uriString }
-                        if (idx >= 0) onPlayQueue(videos, idx)
-                        else onPlayQueue(
-                            listOf(found ?: VideoItem(entry.uriString.hashCode().toLong(), entry.title, entry.uriString, "", "Recent", "", entry.durationMs, 0L, 0, 0, entry.lastPlayedAt / 1000L, isNetworkStream = entry.isNetworkStream)),
-                            0
-                        )
+                items(history.take(10), key = { it.uriString }) { h ->
+                    val matched = videos.firstOrNull { it.uriString == h.uriString }
+                    val frac = if (h.durationMs > 0L) (h.positionMs.toFloat() / h.durationMs).coerceIn(0f, 1f) else 0f
+                    Column(
+                        modifier = Modifier.width(142.dp).clickable {
+                            if (matched != null) onPlayQueue(videos, videos.indexOf(matched))
+                            else onPlayQueue(listOf(VideoItem(h.uriString.hashCode().toLong(), h.title, h.uriString, "", "History", "", h.durationMs, 0L, 0, 0, 0L, isNetworkStream = h.isNetworkStream)), 0)
+                        }
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(palette.surface30)) {
+                            FastVideoThumbnail(h.uriString, h.title, Modifier.fillMaxSize())
+                            Box(
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text(formatDuration(h.durationMs), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Box(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.2f))) {
+                                Box(modifier = Modifier.fillMaxWidth(frac).height(3.dp).background(palette.accent))
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(h.title, color = Play8TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
 
-        // 3. SUB-TAB BAR: Video | Folder | Playlist  +  2 RIGHT ICONS (List/Grid, Sort)
+        // Dynamic Sub-Tab Bar: Video | Folder | Playlist + right-side dynamic toolbar icons!
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.weight(1f)) {
                 listOf("Video", "Folder", "Playlist").forEachIndexed { idx, label ->
                     val selected = subTab == idx
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.clickable { subTab = idx }.padding(vertical = 4.dp)
-                    ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { subTab = idx }) {
                         Text(
-                            text = label,
+                            label,
                             color = if (selected) palette.accent else Play8TextSecondary,
                             fontSize = 15.sp,
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(28.dp)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(if (selected) palette.accent else Color.Transparent)
-                        )
+                        Spacer(Modifier.height(3.dp))
+                        Box(modifier = Modifier.width(if (selected) 28.dp else 0.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(palette.accent))
                     }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Dynamic icons per sub-tab!
+            if (subTab == 0 || subTab == 1) {
                 Box {
-                    GlassCircleButton(
-                        icon = Play8Icons.Sort,
-                        contentDescription = "Sort",
-                        size = 34.dp, iconSize = 18.dp,
-                        onClick = { sortMenuOpen = true }
-                    )
-                    DropdownMenu(
-                        expanded = sortMenuOpen,
-                        onDismissRequest = { sortMenuOpen = false },
-                        modifier = Modifier.background(palette.surface30)
-                    ) {
+                    GlassCircleButton(Play8Icons.Sort, "Sort", size = 34.dp, iconSize = 17.dp) { sortMenuOpen = true }
+                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }, modifier = Modifier.background(palette.surface30)) {
                         SortOption.entries.forEach { opt ->
                             DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "${opt.label}${if (sortOption == opt) " ✓" else ""}",
-                                        color = if (sortOption == opt) palette.accent else Color.White,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
+                                text = { Text("${if (opt == sortOption) "✓ " else ""}${opt.label}", color = Play8TextPrimary) },
                                 onClick = { viewModel.setSortOption(opt); sortMenuOpen = false }
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Order: ${sortDirection.label}", color = palette.accent, fontWeight = FontWeight.Bold) },
+                            text = { Text("Order: ${if (sortDir == SortDirection.DESC) "New → Old" else "Old → New"}", color = palette.accent, fontWeight = FontWeight.Bold) },
                             onClick = { viewModel.toggleSortDirection(); sortMenuOpen = false }
                         )
                     }
                 }
-                GlassCircleButton(
-                    icon = if (isGridMode) Play8Icons.ListView else Play8Icons.Grid,
-                    contentDescription = "Toggle Grid/List",
-                    size = 34.dp, iconSize = 18.dp,
-                    onClick = { viewModel.toggleGridMode() }
-                )
+                Spacer(Modifier.width(8.dp))
             }
+            if (subTab == 2) {
+                GlassCircleButton(Icons.Default.Add, "New Playlist", active = true, size = 34.dp, iconSize = 17.dp) { newPlaylistDialog = true }
+                Spacer(Modifier.width(8.dp))
+            }
+            // List/Grid toggle works across Video, Folder, AND Playlist!
+            GlassCircleButton(
+                if (isGrid) Play8Icons.ListView else Play8Icons.Grid,
+                "View Mode",
+                size = 34.dp, iconSize = 17.dp
+            ) { viewModel.toggleGridMode() }
         }
 
-        // 4. CONTENT
+        // Content area
         when (subTab) {
             0 -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 156.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (isScanning && videos.isEmpty()) {
-                        items(7) { VideoSkeletonRow() }
-                    } else if (videos.isEmpty()) {
-                        item {
-                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                                Text("No videos found.", color = Play8TextSecondary)
-                            }
-                        }
-                    } else if (isGridMode) {
-                        val rows = videos.withIndex().chunked(2)
-                        items(rows) { pair ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                pair.forEach { iv ->
-                                    VideoGridCard(
-                                        video = iv.value,
-                                        modifier = Modifier.weight(1f),
-                                        onPlay = { onPlayQueue(videos, iv.index) },
-                                        onLongPress = { onCreateCourseFor(iv.value) }
-                                    )
-                                }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    } else {
+                if (isScanning && videos.isEmpty()) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        repeat(5) { VideoSkeletonRow() }
+                    }
+                } else if (isGrid) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 148.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         itemsIndexed(videos, key = { _, v -> v.id }) { idx, video ->
-                            Play8VideoRow(
+                            val isSelected = video.uriString in selectedUris
+                            val isActive = currentVideo?.uriString == video.uriString
+                            VideoGridCard(
                                 video = video,
-                                isFavorite = video.uriString in favSet,
-                                onPlay = { onPlayQueue(videos, idx) },
-                                onLongPress = { onCreateCourseFor(video) },
-                                onToggleFavorite = { viewModel.toggleFavorite(video, video.uriString in favSet) },
-                                onAddToPlaylist = { playlistPickerVideo = video },
+                                isFav = video.uriString in favUris,
+                                isSelected = isSelected,
+                                isPlayingNow = isActive,
+                                onClick = { if (inSelectMode) toggleSelect(video.uriString) else onPlayQueue(videos, idx) },
+                                onLongClick = { toggleSelect(video.uriString) },
+                                onFavorite = { viewModel.toggleFavorite(video, video.uriString in favUris) },
+                                onAddToPlaylist = { addToPlaylistTarget = video },
                                 onMoveToVault = { viewModel.moveToVault(video) },
-                                onConvertAudio = { viewModel.convertVideoToAudio(video) },
-                                onCreateCourse = { onCreateCourseFor(video) },
-                                onRemind = { onScheduleReminderFor(video) }
+                                onCreateCourse = {
+                                    if (video.durationMs < 30 * 60_000L) Toast.makeText(context, "Course requires video 30+ min", Toast.LENGTH_SHORT).show()
+                                    else onOpenCourseEditor(video)
+                                },
+                                onReminder = { onScheduleReminderFor(video) },
+                                onConvert = { onOpenConverter() },
+                                onShare = { shareVideo(context, video) },
+                                onDelete = { viewModel.requestDeleteVideos(listOf(video)) }
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 148.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(videos, key = { _, v -> v.id }) { idx, video ->
+                            val isSelected = video.uriString in selectedUris
+                            val isActive = currentVideo?.uriString == video.uriString
+                            VideoListCard(
+                                video = video,
+                                isFav = video.uriString in favUris,
+                                isSelected = isSelected,
+                                isPlayingNow = isActive,
+                                onClick = { if (inSelectMode) toggleSelect(video.uriString) else onPlayQueue(videos, idx) },
+                                onLongClick = { toggleSelect(video.uriString) },
+                                onFavorite = { viewModel.toggleFavorite(video, video.uriString in favUris) },
+                                onAddToPlaylist = { addToPlaylistTarget = video },
+                                onMoveToVault = { viewModel.moveToVault(video) },
+                                onCreateCourse = {
+                                    if (video.durationMs < 30 * 60_000L) Toast.makeText(context, "Course requires video 30+ min", Toast.LENGTH_SHORT).show()
+                                    else onOpenCourseEditor(video)
+                                },
+                                onReminder = { onScheduleReminderFor(video) },
+                                onConvert = { onOpenConverter() },
+                                onShare = { shareVideo(context, video) },
+                                onDelete = { viewModel.requestDeleteVideos(listOf(video)) }
                             )
                         }
                     }
                 }
             }
 
+            // PLAYit-style Folder tab with 4-thumbnail preview strip + Grid/List toggle!
             1 -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 156.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(folders, key = { it.path }) { folder ->
-                        FolderRowCard(
-                            folder = folder,
-                            onClick = { onOpenFolder(folder) },
-                            onHide = { viewModel.hideFolder(folder) }
-                        )
+                if (isGrid) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 148.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(folders, key = { _, f -> f.path }) { _, folder ->
+                            DarkCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenFolder(folder) }) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(palette.surface30)) {
+                                        folder.videos.firstOrNull()?.let { FastVideoThumbnail(it.uriString, folder.name, Modifier.fillMaxSize()) }
+                                        Box(modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                            Text("${folder.count}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(folder.name, color = Play8TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(formatFileSize(folder.totalSizeBytes), color = Play8TextSecondary, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 148.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(folders, key = { it.path }) { folder ->
+                            DarkCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenFolder(folder) }) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Box(modifier = Modifier.size(40.dp).clip(CircleShape).background(palette.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                                            Icon(Play8Icons.Folder, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(folder.name, color = Play8TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${folder.count} videos • ${formatFileSize(folder.totalSizeBytes)}", color = Play8TextSecondary, fontSize = 11.sp)
+                                        }
+                                        var fMenu by remember { mutableStateOf(false) }
+                                        Box {
+                                            IconButton(onClick = { fMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More", tint = Play8TextSecondary) }
+                                            DropdownMenu(expanded = fMenu, onDismissRequest = { fMenu = false }, modifier = Modifier.background(palette.surface30)) {
+                                                DropdownMenuItem(text = { Text("Hide Folder", color = Play8TextPrimary) }, onClick = { viewModel.hideFolder(folder); fMenu = false })
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    // 4-Thumbnail Horizontal Preview Strip (PLAYit style!)
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        folder.videos.take(4).forEach { thumb ->
+                                            Box(modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(palette.surface30)) {
+                                                FastVideoThumbnail(thumb.uriString, thumb.title, Modifier.fillMaxSize())
+                                                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 3.dp, vertical = 1.dp)) {
+                                                    Text(formatDuration(thumb.durationMs), color = Color.White, fontSize = 8.sp)
+                                                }
+                                            }
+                                        }
+                                        repeat((4 - folder.videos.take(4).size).coerceAtLeast(0)) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
+            // Playlist tab (with Courses + Edit icon Rename/Delete + Full Thumbnail Favorite Cards)
             2 -> {
-                var newPlDialog by remember { mutableStateOf(false) }
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 156.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 148.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Dedicated Courses section
                     if (courses.isNotEmpty()) {
-                        item {
-                            Text("Courses (${courses.size})", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                        }
-                        items(courses, key = { it.id }) { course ->
-                            val lects = allLectures.filter { it.courseId == course.id }
-                            val done = lects.count { it.completed }
-                            val progress = if (lects.isNotEmpty()) done.toFloat() / lects.size else 0f
-                            DarkCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenCourse(course) }) {
+                        item { Text("Courses (${courses.size})", color = palette.accent, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
+                        items(courses, key = { "c_${it.id}" }) { c ->
+                            val lecs = allLectures.filter { it.courseId == c.id }
+                            val done = lecs.count { it.completed }
+                            val frac = if (lecs.isNotEmpty()) done.toFloat() / lecs.size else 0f
+                            DarkCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenCourse(c) }) {
                                 Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    FastVideoThumbnail(
-                                        uriString = course.sourceUri,
-                                        contentDescription = course.title,
-                                        modifier = Modifier.size(width = 88.dp, height = 56.dp).clip(RoundedCornerShape(10.dp))
-                                    )
+                                    FastVideoThumbnail(c.sourceUri, c.title, Modifier.width(84.dp).height(52.dp).clip(RoundedCornerShape(10.dp)))
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(course.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("$done / ${lects.size} lectures completed", color = Play8TextSecondary, fontSize = 11.sp)
-                                        Spacer(Modifier.height(6.dp))
-                                        LinearProgressIndicator(
-                                            progress = { progress },
-                                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)),
-                                            color = palette.accent,
-                                            trackColor = Color(0x33FFFFFF)
-                                        )
+                                        Text(c.title, color = Play8TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("$done / ${lecs.size} lectures completed", color = Play8TextSecondary, fontSize = 11.sp)
+                                        Spacer(Modifier.height(5.dp))
+                                        Box(modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.14f))) {
+                                            Box(modifier = Modifier.fillMaxWidth(frac).height(4.dp).clip(RoundedCornerShape(2.dp)).background(palette.accent))
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Playlists section (with Edit icon, NO always-visible Delete button!)
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Playlists (${playlists.size})", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                            AccentPill(text = "New", icon = Icons.Default.Add) { newPlDialog = true }
-                        }
-                    }
-
-                    items(playlists, key = { it.id }) { pl ->
-                        val itemsInPl = playlistItems.filter { it.playlistId == pl.id }
-                        val firstThumb = itemsInPl.firstOrNull()?.uriString
-                        DarkCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenPlaylist(pl) }) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (firstThumb != null) {
-                                    FastVideoThumbnail(
-                                        uriString = firstThumb,
-                                        contentDescription = pl.name,
-                                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(palette.accent.copy(alpha = 0.20f)),
-                                        contentAlignment = Alignment.Center
-                                    ) { Icon(Play8Icons.Serial, contentDescription = null, tint = palette.accent) }
+                    item { Text("Playlists (${playlists.size})", color = Play8TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
+                    if (playlists.isEmpty()) {
+                        item { Text("Tap + above to create a playlist.", color = Play8TextSecondary, fontSize = 13.sp) }
+                    } else {
+                        items(playlists, key = { "p_${it.id}" }) { p ->
+                            val count = playlistItems.count { it.playlistId == p.id }
+                            DarkCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenPlaylist(p) }) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(palette.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                                        Icon(Play8Icons.Serial, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(p.name, color = Play8TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        Text("$count videos", color = Play8TextSecondary, fontSize = 12.sp)
+                                    }
+                                    GlassCircleButton(Icons.Default.Edit, "Edit", size = 34.dp, iconSize = 16.dp) { editPlaylistTarget = p }
                                 }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(pl.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                    Text("${itemsInPl.size} video(s)", color = Play8TextSecondary, fontSize = 12.sp)
-                                }
-                                GlassCircleButton(
-                                    icon = Icons.Default.Edit,
-                                    contentDescription = "Edit playlist",
-                                    size = 34.dp, iconSize = 16.dp,
-                                    onClick = { editPlaylist = pl }
-                                )
                             }
                         }
                     }
 
-                    // Favorites section (FULL THUMBNAIL CARDS!)
-                    item {
-                        Spacer(Modifier.height(4.dp))
-                        Text("Favorites (${favorites.size})", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-
-                    items(favorites, key = { it.uriString }) { fav ->
-                        val video = videos.firstOrNull { it.uriString == fav.uriString } ?: VideoItem(
-                            fav.uriString.hashCode().toLong(), fav.title, fav.uriString, "",
-                            fav.folderName, "", fav.durationMs, fav.sizeBytes, 0, 0, fav.addedAt / 1000L
-                        )
-                        Play8VideoRow(
-                            video = video,
-                            isFavorite = true,
-                            onPlay = { onPlayQueue(listOf(video), 0) },
-                            onLongPress = { onCreateCourseFor(video) },
-                            onToggleFavorite = { viewModel.toggleFavorite(video, true) },
-                            onAddToPlaylist = { playlistPickerVideo = video },
-                            onMoveToVault = { viewModel.moveToVault(video) },
-                            onConvertAudio = { viewModel.convertVideoToAudio(video) },
-                            onCreateCourse = { onCreateCourseFor(video) },
-                            onRemind = { onScheduleReminderFor(video) }
-                        )
-                    }
-                }
-
-                if (newPlDialog) {
-                    var name by remember { mutableStateOf("") }
-                    AlertDialog(
-                        onDismissRequest = { newPlDialog = false },
-                        containerColor = palette.surface30,
-                        title = { Text("New Playlist", color = Color.White) },
-                        text = { OutlinedTextField(value = name, onValueChange = { name = it }, placeholder = { Text("Playlist name") }, singleLine = true) },
-                        confirmButton = { TextButton(onClick = { viewModel.createPlaylist(name); newPlDialog = false }) { Text("Create", color = palette.accent) } },
-                        dismissButton = { TextButton(onClick = { newPlDialog = false }) { Text("Cancel", color = Play8TextSecondary) } }
-                    )
-                }
-            }
-        }
-    }
-
-    playlistPickerVideo?.let { v ->
-        AlertDialog(
-            onDismissRequest = { playlistPickerVideo = null },
-            containerColor = palette.surface30,
-            title = { Text("Add to Playlist", color = Color.White) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    playlists.forEach { pl ->
-                        FilterPill(text = pl.name, selected = false, modifier = Modifier.fillMaxWidth()) {
-                            viewModel.addToPlaylist(pl.id, v)
-                            playlistPickerVideo = null
+                    item { Text("Favorites (${favorites.size})", color = Play8TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 6.dp)) }
+                    if (favorites.isEmpty()) {
+                        item { Text("No favorites yet.", color = Play8TextSecondary, fontSize = 13.sp) }
+                    } else {
+                        items(favorites, key = { "f_${it.uriString}" }) { fav ->
+                            val matched = videos.firstOrNull { it.uriString == fav.uriString }
+                            DarkCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                                if (matched != null) onPlayQueue(videos, videos.indexOf(matched))
+                                else onPlayQueue(listOf(VideoItem(fav.uriString.hashCode().toLong(), fav.title, fav.uriString, "", fav.folderName, "", fav.durationMs, fav.sizeBytes, 0, 0, fav.addedAt / 1000L)), 0)
+                            }) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    FastVideoThumbnail(fav.uriString, fav.title, Modifier.width(96.dp).height(56.dp).clip(RoundedCornerShape(10.dp)))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(fav.title, color = Play8TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text("${formatDuration(fav.durationMs)} • ${fav.folderName}", color = Play8TextSecondary, fontSize = 11.sp)
+                                    }
+                                    IconButton(onClick = { viewModel.toggleFavorite(VideoItem(0, fav.title, fav.uriString, "", "", "", fav.durationMs, fav.sizeBytes, 0, 0, 0), true) }) {
+                                        Icon(Icons.Default.Favorite, contentDescription = "Unfavorite", tint = palette.accent)
+                                    }
+                                }
+                            }
                         }
                     }
-                    if (playlists.isEmpty()) Text("Create a playlist first in the Playlist tab.", color = Play8TextSecondary, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+
+    // Dialogs
+    if (newPlaylistDialog) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { newPlaylistDialog = false },
+            containerColor = palette.surface30,
+            title = { Text("New Playlist", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, placeholder = { Text("Playlist name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { viewModel.createPlaylist(name); newPlaylistDialog = false }) { Text("Create", color = palette.accent, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { newPlaylistDialog = false }) { Text("Cancel", color = Play8TextSecondary) } }
+        )
+    }
+
+    editPlaylistTarget?.let { p ->
+        var newName by remember(p.id) { mutableStateOf(p.name) }
+        AlertDialog(
+            onDismissRequest = { editPlaylistTarget = null },
+            containerColor = palette.surface30,
+            title = { Text("Edit Playlist", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { viewModel.renamePlaylist(p.id, newName); editPlaylistTarget = null }) { Text("Rename", color = palette.accent, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { viewModel.deletePlaylist(p); editPlaylistTarget = null }) { Text("Delete", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold) } }
+        )
+    }
+
+    addToPlaylistTarget?.let { v ->
+        AlertDialog(
+            onDismissRequest = { addToPlaylistTarget = null },
+            containerColor = palette.surface30,
+            title = { Text("Add to Playlist", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    playlists.forEach { p ->
+                        FilterPill(p.name, selected = false, modifier = Modifier.fillMaxWidth()) {
+                            viewModel.addToPlaylist(p.id, v); addToPlaylistTarget = null
+                        }
+                    }
+                    if (playlists.isEmpty()) Text("Create a playlist first.", color = Play8TextSecondary)
                 }
             },
-            confirmButton = { TextButton(onClick = { playlistPickerVideo = null }) { Text("Close", color = palette.accent) } }
+            confirmButton = { TextButton(onClick = { addToPlaylistTarget = null }) { Text("Close", color = palette.accent) } }
         )
-    }
-
-    editPlaylist?.let { pl ->
-        var newName by remember(pl.id) { mutableStateOf(pl.name) }
-        AlertDialog(
-            onDismissRequest = { editPlaylist = null },
-            containerColor = palette.surface30,
-            title = { Text("Edit Playlist", color = Color.White) },
-            text = { OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Name") }, singleLine = true) },
-            confirmButton = {
-                TextButton(onClick = { viewModel.renamePlaylist(pl.id, newName); editPlaylist = null }) { Text("Save", color = palette.accent) }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.deletePlaylist(pl); editPlaylist = null }) { Text("Delete", color = Color(0xFFFF5252)) }
-            }
-        )
-    }
-}
-
-@Composable
-private fun HistoryThumbCard(entry: PlaybackHistoryEntity, onClick: () -> Unit) {
-    val palette = LocalPlay8Palette.current
-    val p = if (entry.durationMs > 0L) (entry.positionMs.toFloat() / entry.durationMs).coerceIn(0f, 1f) else 0f
-    Column(modifier = Modifier.width(126.dp).clickable { onClick() }) {
-        Box(modifier = Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(10.dp))) {
-            FastVideoThumbnail(entry.uriString, entry.title, Modifier.fillMaxSize())
-            Box(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xC8000000)).padding(horizontal = 4.dp, vertical = 1.dp)
-            ) { Text(formatDuration(entry.positionMs), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
-            LinearProgressIndicator(
-                progress = { p },
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.5.dp),
-                color = palette.accent, trackColor = Color(0x44FFFFFF)
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(entry.title, color = Play8TextPrimary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Play8VideoRow(
+fun VideoListCard(
     video: VideoItem,
-    isFavorite: Boolean,
-    onPlay: () -> Unit,
-    onLongPress: () -> Unit = {},
-    onToggleFavorite: () -> Unit,
+    isFav: Boolean,
+    isSelected: Boolean = false,
+    isPlayingNow: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+    onFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onMoveToVault: () -> Unit,
-    onConvertAudio: () -> Unit,
     onCreateCourse: () -> Unit,
-    onRemind: () -> Unit
+    onReminder: () -> Unit,
+    onConvert: () -> Unit = {},
+    onShare: () -> Unit = {},
+    onDelete: () -> Unit = {}
 ) {
     val palette = LocalPlay8Palette.current
     var menuOpen by remember { mutableStateOf(false) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onClick = onPlay, onLongClick = onLongPress)
-            .padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically
+    DarkCard(
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        highlighted = isSelected || isPlayingNow
     ) {
-        Box(modifier = Modifier.size(width = 112.dp, height = 64.dp).clip(RoundedCornerShape(10.dp))) {
-            FastVideoThumbnail(video.uriString, video.title, Modifier.fillMaxSize())
-            if (video.durationMs > 0L) {
-                Box(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xC8000000)).padding(horizontal = 5.dp, vertical = 1.dp)
-                ) { Text(formatDuration(video.durationMs), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+        Row(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.width(126.dp).height(72.dp).clip(RoundedCornerShape(12.dp)).background(palette.surface30)) {
+                FastVideoThumbnail(video.uriString, video.title, Modifier.fillMaxSize())
+                if (isSelected) {
+                    Box(modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(22.dp).clip(CircleShape).background(palette.accent), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Check, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(14.dp))
+                    }
+                }
+                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 5.dp, vertical = 1.dp)) {
+                    Text(formatDuration(video.durationMs), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
             }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(video.title, color = Play8TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            val res = if (video.height > 0) "${video.height}p | " else ""
-            Text("$res${formatFileSize(video.sizeBytes)}", color = Play8TextSecondary, fontSize = 11.sp)
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Play8Icons.Folder, contentDescription = null, tint = palette.accent, modifier = Modifier.size(12.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(video.folderName, color = Play8TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(video.title, color = if (isPlayingNow) palette.accent else Play8TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text("${if (video.width > 0) "${video.width}p • " else ""}${formatFileSize(video.sizeBytes)} • ${video.folderName}", color = Play8TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        Box {
-            Icon(
-                Icons.Default.MoreVert, contentDescription = "More", tint = Play8TextSecondary,
-                modifier = Modifier.size(34.dp).clickable { menuOpen = true }.padding(6.dp)
-            )
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(palette.surface30)) {
-                DropdownMenuItem(
-                    text = { Text(if (isFavorite) "Remove Favorite" else "Favorite", color = Color.White) },
-                    leadingIcon = { Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = palette.accent) },
-                    onClick = { menuOpen = false; onToggleFavorite() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Add to Playlist", color = Color.White) },
-                    onClick = { menuOpen = false; onAddToPlaylist() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Convert to Audio (M4A)", color = Color.White) },
-                    onClick = { menuOpen = false; onConvertAudio() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Create Course / Chapters", color = palette.accent, fontWeight = FontWeight.Bold) },
-                    onClick = { menuOpen = false; onCreateCourse() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Set Watch Reminder / Alarm", color = Color.White) },
-                    onClick = { menuOpen = false; onRemind() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Move to Private Vault", color = Color.White) },
-                    leadingIcon = { Icon(Icons.Default.Lock, null, tint = palette.accent) },
-                    onClick = { menuOpen = false; onMoveToVault() }
-                )
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More", tint = Play8TextSecondary) }
+                VideoActionMenu(menuOpen, { menuOpen = false }, isFav, onFavorite, onAddToPlaylist, onCreateCourse, onReminder, onMoveToVault, onConvert, onShare, onDelete)
             }
         }
     }
@@ -599,44 +624,93 @@ fun Play8VideoRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun VideoGridCard(video: VideoItem, modifier: Modifier, onPlay: () -> Unit, onLongPress: () -> Unit) {
-    Column(modifier = modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onPlay, onLongClick = onLongPress)) {
-        Box(modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(12.dp))) {
-            FastVideoThumbnail(video.uriString, video.title, Modifier.fillMaxSize())
-            if (video.durationMs > 0L) {
-                Box(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(5.dp))
-                        .background(Color(0xC8000000)).padding(horizontal = 5.dp, vertical = 1.dp)
-                ) { Text(formatDuration(video.durationMs), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+fun VideoGridCard(
+    video: VideoItem,
+    isFav: Boolean,
+    isSelected: Boolean = false,
+    isPlayingNow: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+    onFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onMoveToVault: () -> Unit,
+    onCreateCourse: () -> Unit,
+    onReminder: () -> Unit,
+    onConvert: () -> Unit = {},
+    onShare: () -> Unit = {},
+    onDelete: () -> Unit = {}
+) {
+    val palette = LocalPlay8Palette.current
+    var menuOpen by remember { mutableStateOf(false) }
+
+    DarkCard(
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        highlighted = isSelected || isPlayingNow
+    ) {
+        Column(modifier = Modifier.padding(7.dp)) {
+            Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(palette.surface30)) {
+                FastVideoThumbnail(video.uriString, video.title, Modifier.fillMaxSize())
+                if (isSelected) {
+                    Box(modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(22.dp).clip(CircleShape).background(palette.accent), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Check, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(14.dp))
+                    }
+                }
+                Box(modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 5.dp, vertical = 1.dp)) {
+                    Text(formatDuration(video.durationMs), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(video.title, color = if (isPlayingNow) palette.accent else Play8TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${formatFileSize(video.sizeBytes)} • ${video.folderName}", color = Play8TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                // 3-DOT ICON NOW SHOWN ON GRID CARDS TOO!
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(26.dp)) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "More", tint = Play8TextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                    VideoActionMenu(menuOpen, { menuOpen = false }, isFav, onFavorite, onAddToPlaylist, onCreateCourse, onReminder, onMoveToVault, onConvert, onShare, onDelete)
+                }
             }
         }
-        Spacer(Modifier.height(5.dp))
-        Text(video.title, color = Play8TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${formatFileSize(video.sizeBytes)} • ${video.folderName}", color = Play8TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun FolderRowCard(folder: VideoFolder, onClick: () -> Unit, onHide: () -> Unit) {
+private fun VideoActionMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    isFav: Boolean,
+    onFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onCreateCourse: () -> Unit,
+    onReminder: () -> Unit,
+    onMoveToVault: () -> Unit,
+    onConvert: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
     val palette = LocalPlay8Palette.current
-    var menuOpen by remember { mutableStateOf(false) }
-    DarkCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
-        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(palette.accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) { Icon(Play8Icons.Folder, contentDescription = null, tint = palette.accent, modifier = Modifier.size(24.dp)) }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(folder.name, color = Play8TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("${folder.count} videos • ${formatFileSize(folder.totalSizeBytes)}", color = Play8TextSecondary, fontSize = 12.sp)
-            }
-            Box {
-                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = Play8TextSecondary, modifier = Modifier.clickable { menuOpen = true }.padding(6.dp))
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.background(palette.surface30)) {
-                    DropdownMenuItem(text = { Text("Hide Folder", color = Color.White) }, onClick = { menuOpen = false; onHide() })
-                }
-            }
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, modifier = Modifier.background(palette.surface30)) {
+        DropdownMenuItem(leadingIcon = { Icon(if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = palette.accent, modifier = Modifier.size(18.dp)) }, text = { Text(if (isFav) "Unfavorite" else "Favorite", color = Play8TextPrimary) }, onClick = { onFavorite(); onDismiss() })
+        DropdownMenuItem(leadingIcon = { Icon(Icons.Default.Add, null, tint = Play8TextPrimary, modifier = Modifier.size(18.dp)) }, text = { Text("Add to Playlist", color = Play8TextPrimary) }, onClick = { onAddToPlaylist(); onDismiss() })
+        DropdownMenuItem(leadingIcon = { Icon(Play8Icons.Course, null, tint = palette.accent, modifier = Modifier.size(18.dp)) }, text = { Text("Create Course", color = Play8TextPrimary) }, onClick = { onCreateCourse(); onDismiss() })
+        DropdownMenuItem(leadingIcon = { Icon(Play8Icons.Bell, null, tint = Play8TextPrimary, modifier = Modifier.size(18.dp)) }, text = { Text("Set Reminder", color = Play8TextPrimary) }, onClick = { onReminder(); onDismiss() })
+        DropdownMenuItem(leadingIcon = { Icon(Play8Icons.Headphones, null, tint = Play8TextPrimary, modifier = Modifier.size(18.dp)) }, text = { Text("Convert to Audio", color = Play8TextPrimary) }, onClick = { onConvert(); onDismiss() })
+        DropdownMenuItem(leadingIcon = { Icon(Icons.Default.Lock, null, tint = Play8TextPrimary, modifier = Modifier.size(18.dp)) }, text = { Text("Move to Vault", color = Play8TextPrimary) }, onClick = { onMoveToVault(); onDismiss() })
+        DropdownMenuItem(leadingIcon = { Icon(Icons.Default.Share, null, tint = Play8TextPrimary, modifier = Modifier.size(18.dp)) }, text = { Text("Share", color = Play8TextPrimary) }, onClick = { onShare(); onDismiss() })
+        DropdownMenuItem(leadingIcon = { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp)) }, text = { Text("Delete", color = Color(0xFFFF5252)) }, onClick = { onDelete(); onDismiss() })
+    }
+}
+
+private fun shareVideo(context: android.content.Context, video: VideoItem) {
+    runCatching {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "video/*"
+            putExtra(Intent.EXTRA_STREAM, Uri.parse(video.uriString))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        context.startActivity(Intent.createChooser(intent, "Share video"))
     }
 }

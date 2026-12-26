@@ -13,8 +13,8 @@ android {
         applicationId = "com.play8.videoplayer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "3.0.0"
+        versionCode = 4
+        versionName = "4.0.0"
 
         vectorDrawables { useSupportLibrary = true }
     }
@@ -73,6 +73,8 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
+    implementation(libs.coil.gif)
+    implementation(libs.tandroidlame)
 
     implementation(libs.kotlinx.coroutines.android)
 }

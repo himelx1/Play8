@@ -249,4 +249,50 @@ object Play8Icons {
             moveTo(5f, 13.18f); verticalLineTo(17.18f); lineTo(12f, 21f); lineTo(19f, 17.18f); verticalLineTo(13.18f); lineTo(12f, 17f); close()
         }
     } }
+
+    val StopAfter by lazy { v("StopAfter") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(6f, 6f); horizontalLineTo(18f); verticalLineTo(18f); horizontalLineTo(6f); close()
+        }
+    } }
+
+    val Bell by lazy { v("Bell") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(12f, 22f); curveTo(13.1f, 22f, 14f, 21.1f, 14f, 20f); horizontalLineTo(10f)
+            curveTo(10f, 21.1f, 10.9f, 22f, 12f, 22f); close()
+            moveTo(18f, 16f); verticalLineTo(11f)
+            curveTo(18f, 7.93f, 16.36f, 5.36f, 13.5f, 4.68f); verticalLineTo(4f)
+            curveTo(13.5f, 3.17f, 12.83f, 2.5f, 12f, 2.5f)
+            curveTo(11.17f, 2.5f, 10.5f, 3.17f, 10.5f, 4f); verticalLineTo(4.68f)
+            curveTo(7.63f, 5.36f, 6f, 7.92f, 6f, 11f); verticalLineTo(16f)
+            lineTo(4f, 18f); verticalLineTo(19f); horizontalLineTo(20f); verticalLineTo(18f); close()
+        }
+    } }
+
+    val Queue by lazy { v("Queue") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(3f, 6f); horizontalLineTo(15f); verticalLineTo(8.2f); horizontalLineTo(3f); close()
+            moveTo(3f, 11f); horizontalLineTo(15f); verticalLineTo(13.2f); horizontalLineTo(3f); close()
+            moveTo(3f, 16f); horizontalLineTo(11f); verticalLineTo(18.2f); horizontalLineTo(3f); close()
+            moveTo(16f, 13f); verticalLineTo(20f); lineTo(22f, 16.5f); close()
+        }
+    } }
+
+    val ImageArt by lazy { v("ImageArt") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(21f, 19f); verticalLineTo(5f); curveTo(21f, 3.9f, 20.1f, 3f, 19f, 3f)
+            horizontalLineTo(5f); curveTo(3.9f, 3f, 3f, 3.9f, 3f, 5f); verticalLineTo(19f)
+            curveTo(3f, 20.1f, 3.9f, 21f, 5f, 21f); horizontalLineTo(19f)
+            curveTo(20.1f, 21f, 21f, 20.1f, 21f, 19f); close()
+            moveTo(8.5f, 13.5f); lineTo(11f, 16.51f); lineTo(14.5f, 12f); lineTo(19f, 18f); horizontalLineTo(5f); close()
+        }
+    } }
+
+    val Close by lazy { v("Close") {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(19f, 6.41f); lineTo(17.59f, 5f); lineTo(12f, 10.59f); lineTo(6.41f, 5f)
+            lineTo(5f, 6.41f); lineTo(10.59f, 12f); lineTo(5f, 17.59f); lineTo(6.41f, 19f)
+            lineTo(12f, 13.41f); lineTo(17.59f, 19f); lineTo(19f, 17.59f); lineTo(13.41f, 12f); close()
+        }
+    } }
 }

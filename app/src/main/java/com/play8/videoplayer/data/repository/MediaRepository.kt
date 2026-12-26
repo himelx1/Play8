@@ -87,8 +87,11 @@ class MediaRepository(
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATE_ADDED,
-            MediaStore.Audio.Media.ARTIST
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ID
         )
+        val albumArtBase = Uri.parse("content://media/external/audio/albumart")
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             projection,
@@ -103,10 +106,15 @@ class MediaRepository(
             val sizeC = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             val dateC = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
             val artC = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val albC = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val albIdC = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             while (c.moveToNext()) {
                 val id = c.getLong(idC)
                 val path = c.getString(dataC) ?: ""
                 val artist = c.getString(artC)?.takeIf { it != "<unknown>" } ?: "Local Audio"
+                val album = c.getString(albC)?.takeIf { it != "<unknown>" } ?: File(path).parentFile?.name ?: "Music"
+                val albumId = c.getLong(albIdC)
+                val artUri = if (albumId > 0L) ContentUris.withAppendedId(albumArtBase, albumId).toString() else null
                 list.add(
                     VideoItem(
                         id = -id - 1000L,
@@ -119,7 +127,9 @@ class MediaRepository(
                         sizeBytes = c.getLong(sizeC),
                         width = 0, height = 0,
                         dateAddedSec = c.getLong(dateC),
-                        isAudio = true
+                        isAudio = true,
+                        albumName = album,
+                        albumArtUri = artUri
                     )
                 )
             }
@@ -144,8 +154,6 @@ class MediaRepository(
         return null
     }
 
-    // Copies into private vault (.nomedia) and attempts removal of original.
-    // Returns Uri that still needs user delete-confirmation dialog on Android 11+, or null if already moved!
     suspend fun moveVideoToVault(video: VideoItem): Pair<Boolean, Uri?> = withContext(Dispatchers.IO) {
         runCatching {
             val srcUri = Uri.parse(video.uriString)
@@ -166,8 +174,6 @@ class MediaRepository(
                 )
             )
 
-            // Try direct delete (works on Android 8–10 and app-owned files);
-            // on Android 11+ MediaStore returns RecoverableSecurityException / needs createDeleteRequest!
             val deleted = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
                 val rows = context.contentResolver.delete(srcUri, null, null)
                 rows > 0 || runCatching { File(video.path).delete() }.getOrDefault(false)

@@ -17,7 +17,9 @@ data class VideoItem(
     val isAudio: Boolean = false,
     val isNetworkStream: Boolean = false,
     val isVaultItem: Boolean = false,
-    val subtitleUriString: String? = null
+    val subtitleUriString: String? = null,
+    val albumName: String = "",
+    val albumArtUri: String? = null
 )
 
 data class VideoFolder(
@@ -41,11 +43,12 @@ enum class SortDirection(val label: String) {
     ASC("Old → New")
 }
 
-// Single cycling playback mode inside Player ONLY!
+// Single cycling playback mode icon (NO text clutter!)
 enum class PlayMode(val label: String) {
     SERIAL("Serial"),
     SHUFFLE("Shuffle"),
-    LOOP_ONE("Loop 1")
+    LOOP_ONE("Loop 1"),
+    STOP_AFTER("Stop After")
 }
 
 enum class AspectRatioMode(val label: String) {
@@ -59,6 +62,20 @@ enum class ResumePolicy(val label: String) {
     ASK("Ask First"),
     ALWAYS_RESUME("Always Resume"),
     ALWAYS_RESTART("Start Over")
+}
+
+enum class AudioConvertFormat(val label: String, val ext: String) {
+    MP3("MP3", "mp3"),
+    M4A("M4A", "m4a")
+}
+
+enum class EqPreset(val label: String, val bandsDb: List<Int>, val bass: Int, val reverb: Boolean, val speed: Float, val pitch: Float) {
+    FLAT("Flat", listOf(0, 0, 0, 0, 0), 0, false, 1.0f, 1.0f),
+    LOFI("Lo-Fi", listOf(4, 2, -2, -4, -6), 450, true, 0.90f, 0.92f),
+    SLOWED_REVERB("Slowed + Reverb", listOf(3, 1, 0, -1, -2), 400, true, 0.85f, 0.85f),
+    NIGHTCORE("Nightcore", listOf(2, 0, 1, 3, 4), 250, false, 1.25f, 1.22f),
+    BASS("Bass Boost", listOf(8, 5, 1, 0, 1), 850, false, 1.0f, 1.0f),
+    VOCAL("Vocal", listOf(-2, 1, 5, 4, 1), 100, false, 1.0f, 1.0f)
 }
 
 // 60 / 30 / 10 Color Palette Rule!
@@ -111,7 +128,9 @@ sealed class AppRoute {
     data object About : AppRoute()
     data class FolderDetail(val folderPath: String) : AppRoute()
     data class PlaylistDetail(val playlistId: Long, val name: String) : AppRoute()
+    data class AudioPlaylistDetail(val playlistId: Long, val name: String) : AppRoute()
     data class CourseDetail(val courseId: Long) : AppRoute()
+    data class CourseEditor(val video: VideoItem, val existingCourseId: Long? = null) : AppRoute()
 }
 
 fun formatDuration(ms: Long): String {

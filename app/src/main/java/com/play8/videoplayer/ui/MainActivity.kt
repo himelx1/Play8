@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.runtime.LaunchedEffect
@@ -40,14 +41,16 @@ import coil.compose.AsyncImage
 import com.play8.videoplayer.data.model.AppRoute
 import com.play8.videoplayer.data.model.VideoItem
 import com.play8.videoplayer.ui.components.FloatingPillBottomNav
+import com.play8.videoplayer.ui.components.FloatingVideoPopup
 import com.play8.videoplayer.ui.components.MiniNowPlayingBar
 import com.play8.videoplayer.ui.components.NavTab
 import com.play8.videoplayer.ui.components.Play8Icons
 import com.play8.videoplayer.ui.screens.AboutScreen
 import com.play8.videoplayer.ui.screens.AudioConverterScreen
 import com.play8.videoplayer.ui.screens.AudioPlayerScreen
+import com.play8.videoplayer.ui.screens.AudioPlaylistDetailScreen
 import com.play8.videoplayer.ui.screens.CourseDetailScreen
-import com.play8.videoplayer.ui.screens.CreateCourseDialog
+import com.play8.videoplayer.ui.screens.CourseEditorScreen
 import com.play8.videoplayer.ui.screens.EqualizerScreen
 import com.play8.videoplayer.ui.screens.FolderDetailScreen
 import com.play8.videoplayer.ui.screens.HistoryScreen
@@ -69,7 +72,15 @@ import com.play8.videoplayer.ui.viewmodel.Play8ViewModel
 class MainActivity : FragmentActivity() {
     private val viewModel: Play8ViewModel by viewModels()
     private var currentRoute by mutableStateOf<AppRoute>(AppRoute.Home)
+    private var previousRoute by mutableStateOf<AppRoute>(AppRoute.Home)
     private var isInPipMode by mutableStateOf(false)
+
+    private fun navigateTo(route: AppRoute) {
+        if (currentRoute != AppRoute.VideoPlayer && currentRoute != AppRoute.AudioPlayer) {
+            previousRoute = currentRoute
+        }
+        currentRoute = route
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,13 +93,16 @@ class MainActivity : FragmentActivity() {
             val bgDim by viewModel.bgDimAlpha.collectAsState()
             val folders by viewModel.folders.collectAsState()
             val currentVideo by viewModel.currentVideo.collectAsState()
+            val controller by viewModel.controllerFlow.collectAsState()
             val isPlaying by viewModel.isPlaying.collectAsState()
+            val isPopupVisible by viewModel.isMiniVideoPopupVisible.collectAsState()
+            val artworkMap by viewModel.audioArtworkMap.collectAsState()
             val pendingDeleteUri by viewModel.pendingVaultDeleteUri.collectAsState()
+            val pendingBatchDelete by viewModel.pendingBatchDeleteUris.collectAsState()
 
             Play8Theme(palette) {
                 var showSplash by remember { mutableStateOf(true) }
                 var homeTab by remember { mutableIntStateOf(0) }
-                var courseVideoTarget by remember { mutableStateOf<VideoItem?>(null) }
                 var reminderTitleTarget by remember { mutableStateOf<String?>(null) }
 
                 val videoPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
@@ -103,19 +117,28 @@ class MainActivity : FragmentActivity() {
                     if (hasPermission) viewModel.refreshMedia()
                 }
 
-                // True Vault Move delete confirmation on Android 11+
-                val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+                val vaultDeleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
                     viewModel.clearPendingVaultDeleteUri()
+                }
+
+                val batchDeleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+                    viewModel.clearPendingBatchDeleteUris()
                 }
 
                 LaunchedEffect(pendingDeleteUri) {
                     val uri = pendingDeleteUri ?: return@LaunchedEffect
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         val pi = MediaStore.createDeleteRequest(contentResolver, listOf(uri))
-                        deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                    } else {
-                        viewModel.clearPendingVaultDeleteUri()
-                    }
+                        vaultDeleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                    } else viewModel.clearPendingVaultDeleteUri()
+                }
+
+                LaunchedEffect(pendingBatchDelete) {
+                    if (pendingBatchDelete.isEmpty()) return@LaunchedEffect
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val pi = MediaStore.createDeleteRequest(contentResolver, pendingBatchDelete)
+                        batchDeleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                    } else viewModel.clearPendingBatchDeleteUris()
                 }
 
                 LaunchedEffect(hasPermission) { if (hasPermission) viewModel.refreshMedia() }
@@ -129,7 +152,7 @@ class MainActivity : FragmentActivity() {
                 }
 
                 Box(modifier = Modifier.fillMaxSize().background(palette.bg60)) {
-                    // Custom Gallery Background behind entire app!
+                    // Custom Gallery Background
                     if (bgUri != null && currentRoute != AppRoute.VideoPlayer) {
                         AsyncImage(
                             model = bgUri,
@@ -158,39 +181,48 @@ class MainActivity : FragmentActivity() {
                                                 }
                                                 permLauncher.launch(perms)
                                             },
-                                            onPlayQueue = { list, idx -> viewModel.playQueue(list, idx); currentRoute = AppRoute.VideoPlayer },
-                                            onOpenFolder = { f -> currentRoute = AppRoute.FolderDetail(f.path) },
-                                            onOpenPlaylist = { p -> currentRoute = AppRoute.PlaylistDetail(p.id, p.name) },
-                                            onOpenCourse = { c -> currentRoute = AppRoute.CourseDetail(c.id) },
-                                            onCreateCourseFor = { v -> courseVideoTarget = v },
+                                            onPlayQueue = { list, idx -> viewModel.playQueue(list, idx); navigateTo(AppRoute.VideoPlayer) },
+                                            onOpenFolder = { f -> navigateTo(AppRoute.FolderDetail(f.path)) },
+                                            onOpenPlaylist = { p -> navigateTo(AppRoute.PlaylistDetail(p.id, p.name)) },
+                                            onOpenCourse = { c -> navigateTo(AppRoute.CourseDetail(c.id)) },
+                                            onOpenCourseEditor = { v -> navigateTo(AppRoute.CourseEditor(v)) },
+                                            onOpenConverter = { navigateTo(AppRoute.AudioConverter) },
                                             onScheduleReminderFor = { v -> reminderTitleTarget = v.title }
                                         )
                                         1 -> MusicTabScreen(
                                             viewModel = viewModel,
-                                            onPlayAudioQueue = { list, idx -> viewModel.playQueue(list, idx); currentRoute = AppRoute.AudioPlayer }
+                                            onPlayAudioQueue = { list, idx -> viewModel.playQueue(list, idx); navigateTo(AppRoute.AudioPlayer) },
+                                            onOpenAudioPlaylist = { pl -> navigateTo(AppRoute.AudioPlaylistDetail(pl.id, pl.name)) }
                                         )
                                         2 -> MeTabScreen(
-                                            onOpenVault = { currentRoute = AppRoute.Vault },
-                                            onOpenConverter = { currentRoute = AppRoute.AudioConverter },
-                                            onOpenHistory = { currentRoute = AppRoute.History },
-                                            onOpenThemeStudio = { currentRoute = AppRoute.ThemeStudio },
-                                            onOpenStream = { currentRoute = AppRoute.StreamPage },
-                                            onOpenEqualizer = { currentRoute = AppRoute.Equalizer },
-                                            onOpenSettings = { currentRoute = AppRoute.Settings },
-                                            onOpenAbout = { currentRoute = AppRoute.About }
+                                            onOpenVault = { navigateTo(AppRoute.Vault) },
+                                            onOpenConverter = { navigateTo(AppRoute.AudioConverter) },
+                                            onOpenHistory = { navigateTo(AppRoute.History) },
+                                            onOpenThemeStudio = { navigateTo(AppRoute.ThemeStudio) },
+                                            onOpenStream = { navigateTo(AppRoute.StreamPage) },
+                                            onOpenEqualizer = { navigateTo(AppRoute.Equalizer) },
+                                            onOpenSettings = { navigateTo(AppRoute.Settings) },
+                                            onOpenAbout = { navigateTo(AppRoute.About) }
                                         )
                                     }
 
                                     Column(
                                         modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        currentVideo?.let { active ->
+                                        val active = currentVideo
+                                        if (active != null && (active.isAudio || !isPopupVisible)) {
                                             MiniNowPlayingBar(
                                                 title = active.title,
+                                                subtitle = if (active.isAudio) active.folderName else "Playing video • Tap to open",
+                                                artUri = artworkMap[active.uriString] ?: active.albumArtUri,
                                                 isPlaying = isPlaying,
                                                 onPlayPause = { viewModel.togglePlayPause() },
-                                                onOpenAudio = { currentRoute = AppRoute.AudioPlayer }
+                                                onOpenAudio = {
+                                                    if (active.isAudio) navigateTo(AppRoute.AudioPlayer)
+                                                    else { viewModel.setMiniVideoPopupVisible(false); navigateTo(AppRoute.VideoPlayer) }
+                                                },
+                                                onClose = { viewModel.stopAndClearQueue() }
                                             )
                                         }
                                         FloatingPillBottomNav(navTabs, homeTab) { homeTab = it }
@@ -201,53 +233,65 @@ class MainActivity : FragmentActivity() {
                             AppRoute.VideoPlayer -> PlayerScreen(
                                 viewModel = viewModel, isInPipMode = isInPipMode,
                                 onEnterPip = { enterPlay8Pip() },
-                                onSwitchToAudio = { currentRoute = AppRoute.AudioPlayer },
-                                onBack = { currentRoute = AppRoute.Home }
+                                onSwitchToAudio = { viewModel.setMiniVideoPopupVisible(false); currentRoute = AppRoute.AudioPlayer },
+                                onMinimizeToPopup = {
+                                    viewModel.setMiniVideoPopupVisible(true)
+                                    currentRoute = previousRoute
+                                }
                             )
 
                             AppRoute.AudioPlayer -> AudioPlayerScreen(
                                 viewModel = viewModel,
-                                onSwitchToVideo = { currentRoute = AppRoute.VideoPlayer },
-                                onBack = { currentRoute = AppRoute.Home }
+                                onSwitchToVideo = { viewModel.setMiniVideoPopupVisible(false); currentRoute = AppRoute.VideoPlayer },
+                                onOpenEqualizer = { navigateTo(AppRoute.Equalizer) },
+                                onBack = { currentRoute = previousRoute }
                             )
 
-                            AppRoute.Settings -> SettingsScreen(viewModel, { currentRoute = AppRoute.SubtitlesSettings }) { currentRoute = AppRoute.Home }
+                            AppRoute.Settings -> SettingsScreen(viewModel, { navigateTo(AppRoute.SubtitlesSettings) }) { currentRoute = AppRoute.Home }
                             AppRoute.SubtitlesSettings -> SubtitleSettingsScreen(viewModel) { currentRoute = AppRoute.Settings }
                             AppRoute.ThemeStudio -> ThemeStudioScreen(viewModel) { currentRoute = AppRoute.Home }
-                            AppRoute.Vault -> VaultScreen(viewModel, { v -> viewModel.playQueue(listOf(v), 0); currentRoute = AppRoute.VideoPlayer }) { currentRoute = AppRoute.Home }
-                            AppRoute.History -> HistoryScreen(viewModel, { v -> viewModel.playQueue(listOf(v), 0); currentRoute = AppRoute.VideoPlayer }) { currentRoute = AppRoute.Home }
-                            AppRoute.StreamPage -> StreamScreen(viewModel, { s -> viewModel.playQueue(listOf(s), 0); currentRoute = AppRoute.VideoPlayer }) { currentRoute = AppRoute.Home }
+                            AppRoute.Vault -> VaultScreen(viewModel, { v -> viewModel.playQueue(listOf(v), 0); navigateTo(AppRoute.VideoPlayer) }) { currentRoute = AppRoute.Home }
+                            AppRoute.History -> HistoryScreen(viewModel, { v -> viewModel.playQueue(listOf(v), 0); navigateTo(AppRoute.VideoPlayer) }) { currentRoute = AppRoute.Home }
+                            AppRoute.StreamPage -> StreamScreen(viewModel, { s -> viewModel.playQueue(listOf(s), 0); navigateTo(AppRoute.VideoPlayer) }) { currentRoute = AppRoute.Home }
                             AppRoute.AudioConverter -> AudioConverterScreen(viewModel) { currentRoute = AppRoute.Home }
-                            AppRoute.Equalizer -> EqualizerScreen(viewModel) { currentRoute = AppRoute.Home }
+                            AppRoute.Equalizer -> EqualizerScreen(viewModel) { currentRoute = previousRoute }
                             AppRoute.About -> AboutScreen { currentRoute = AppRoute.Home }
 
                             is AppRoute.FolderDetail -> {
                                 val f = folders.firstOrNull { it.path == route.folderPath }
-                                if (f != null) FolderDetailScreen(f, viewModel, { l, i -> viewModel.playQueue(l, i); currentRoute = AppRoute.VideoPlayer }, { courseVideoTarget = it }, { reminderTitleTarget = it.title }) { currentRoute = AppRoute.Home }
+                                if (f != null) FolderDetailScreen(f, viewModel, { l, i -> viewModel.playQueue(l, i); navigateTo(AppRoute.VideoPlayer) }, { navigateTo(AppRoute.CourseEditor(it)) }, { reminderTitleTarget = it.title }) { currentRoute = AppRoute.Home }
                                 else currentRoute = AppRoute.Home
                             }
 
-                            is AppRoute.PlaylistDetail -> PlaylistDetailScreen(route.playlistId, route.name, viewModel, { l, i -> viewModel.playQueue(l, i); currentRoute = AppRoute.VideoPlayer }) { currentRoute = AppRoute.Home }
-                            is AppRoute.CourseDetail -> CourseDetailScreen(route.courseId, viewModel, { v, startMs -> viewModel.playQueue(listOf(v), 0, startAtMs = startMs); currentRoute = AppRoute.VideoPlayer }, { reminderTitleTarget = it }) { currentRoute = AppRoute.Home }
+                            is AppRoute.PlaylistDetail -> PlaylistDetailScreen(route.playlistId, route.name, viewModel, { l, i -> viewModel.playQueue(l, i); navigateTo(AppRoute.VideoPlayer) }) { currentRoute = AppRoute.Home }
+                            is AppRoute.AudioPlaylistDetail -> AudioPlaylistDetailScreen(route.playlistId, route.name, viewModel, { l, i -> viewModel.playQueue(l, i); navigateTo(AppRoute.AudioPlayer) }) { currentRoute = AppRoute.Home }
+                            is AppRoute.CourseDetail -> CourseDetailScreen(route.courseId, viewModel, { v, startMs -> viewModel.playQueue(listOf(v), 0, startMs); navigateTo(AppRoute.VideoPlayer) }) { currentRoute = AppRoute.Home }
+                            is AppRoute.CourseEditor -> CourseEditorScreen(route.video, viewModel, onSaved = { currentRoute = AppRoute.Home }, onBack = { currentRoute = AppRoute.Home })
+                        }
+
+                        // Draggable in-app Floating Mini-Video Popup over ANY non-player screen!
+                        val active = currentVideo
+                        if (isPopupVisible && active != null && !active.isAudio && currentRoute != AppRoute.VideoPlayer) {
+                            FloatingVideoPopup(
+                                controller = controller,
+                                title = active.title,
+                                isPlaying = isPlaying,
+                                onPlayPause = { viewModel.togglePlayPause() },
+                                onExpand = {
+                                    viewModel.setMiniVideoPopupVisible(false)
+                                    navigateTo(AppRoute.VideoPlayer)
+                                },
+                                onClose = { viewModel.stopAndClearQueue() },
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 14.dp, bottom = 96.dp)
+                            )
                         }
                     }
-                }
 
-                courseVideoTarget?.let { v ->
-                    CreateCourseDialog(
-                        video = v,
-                        onDismiss = { courseVideoTarget = null },
-                        onCreateFixed = { t, m -> viewModel.createFixedCourse(v, t, m) },
-                        onCreateCustom = { t, list -> viewModel.createCustomCourse(v, t, list) }
-                    )
-                }
-
-                reminderTitleTarget?.let { title ->
-                    ReminderDialog(
-                        defaultTitle = title,
-                        onDismiss = { reminderTitleTarget = null },
-                        onSave = { t, n, m, a -> viewModel.scheduleReminder(t, n, m, a) }
-                    )
+                    reminderTitleTarget?.let { title ->
+                        ReminderDialog(title, viewModel) { reminderTitleTarget = null }
+                    }
                 }
             }
         }
@@ -259,15 +303,17 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleViewIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
-            val uri = intent.data!!
-            viewModel.playQueue(listOf(VideoItem(uri.hashCode().toLong(), uri.lastPathSegment ?: "Video", uri.toString(), "", "External", "", 0L, 0L, 0, 0, System.currentTimeMillis() / 1000L)), 0)
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val uri = intent.data ?: return
+            val v = VideoItem(uri.hashCode().toLong(), uri.lastPathSegment ?: "Video", uri.toString(), "", "External", "", 0L, 0L, 0, 0, System.currentTimeMillis() / 1000L)
+            viewModel.playQueue(listOf(v), 0)
             currentRoute = AppRoute.VideoPlayer
         }
     }
 
     private fun enterPlay8Pip() {
-        enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+        val params = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+        enterPictureInPictureMode(params)
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
