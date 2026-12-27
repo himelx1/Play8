@@ -130,6 +130,8 @@ fun MusicTabScreen(
     if (ptrState.isRefreshing) {
         LaunchedEffect(true) {
             viewModel.refreshMedia()
+            kotlinx.coroutines.delay(4500L)
+            if (ptrState.isRefreshing) ptrState.endRefresh()
         }
     }
     LaunchedEffect(isScanning) {

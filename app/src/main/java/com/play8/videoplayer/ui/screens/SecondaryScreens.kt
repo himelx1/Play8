@@ -274,7 +274,7 @@ fun SettingsScreen(viewModel: Play8ViewModel, onOpenSubtitles: () -> Unit, onBac
             title = { Text("Change App Icon?", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Play8 will automatically restart to apply the new app icon on your phone.",
+                    "Play8 will automatically restart to apply the new app icon on your phone. Your launcher may take 1–2 seconds to refresh the icon.",
                     color = Play8TextSecondary
                 )
             },
@@ -547,6 +547,11 @@ fun FolderDetailScreen(
     val favUris = remember(favorites) { favorites.map { it.uriString }.toSet() }
     Column(modifier = Modifier.fillMaxSize()) {
         HeaderBar(folder.name, onBack)
+        if (folder.videos.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text("No videos in this folder", color = Play8TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 148.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(folder.videos, key = { _, v -> v.id }) { idx, v ->
                 VideoListCard(
@@ -562,6 +567,7 @@ fun FolderDetailScreen(
             }
         }
     }
+        }
 }
 
 @Composable
@@ -574,6 +580,11 @@ fun PlaylistDetailScreen(playlistId: Long, name: String, viewModel: Play8ViewMod
     }
     Column(modifier = Modifier.fillMaxSize()) {
         HeaderBar(name, onBack)
+        if (queue.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text("No videos in this playlist", color = Play8TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 148.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(queue, key = { _, v -> v.uriString }) { idx, v ->
                 DarkCard(modifier = Modifier.fillMaxWidth(), onClick = { onPlayQueue(queue, idx) }) {
@@ -655,6 +666,7 @@ fun AudioPlaylistDetailScreen(playlistId: Long, name: String, viewModel: Play8Vi
             }
         }
     }
+        }
 }
 
 @Composable
@@ -665,7 +677,7 @@ fun AboutScreen(onBack: () -> Unit) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DarkCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Play8 v5.0", color = palette.accent, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Play8 v6.0", color = palette.accent, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                     Text("Play8 v5: Auto-PiP on minimize, independent Video/Folder/Playlist sort & grid, clipped Course lectures, 1-row player overlay with Audio Boost 200%, Subtitle Sync & Bookmarks, Visualizer Ring & .lrc Lyrics, Light/Dark HEX Theme Studio, Crossfade, and Alarm Ringtone Picker.", color = Play8TextSecondary, fontSize = 13.sp)
                 }
             }

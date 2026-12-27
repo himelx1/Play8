@@ -235,7 +235,9 @@ class MainActivity : FragmentActivity() {
                                                     if (active.isAudio) navigateTo(AppRoute.AudioPlayer)
                                                     else { viewModel.setMiniVideoPopupVisible(false); navigateTo(AppRoute.VideoPlayer) }
                                                 },
-                                                onClose = { viewModel.stopAndClearQueue() }
+                                                onClose = { viewModel.stopAndClearQueue() },
+                                                onNext = { viewModel.playNext() },
+                                                onPrev = { viewModel.playPrevious() }
                                             )
                                         }
                                         FloatingPillBottomNav(navTabs, homeTab) { homeTab = it }

@@ -6,6 +6,7 @@ import android.app.TimePickerDialog
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
+import androidx.core.app.NotificationManagerCompat
 import android.os.Build
 import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -458,9 +459,13 @@ fun MiniNowPlayingBar(
     onPlayPause: () -> Unit,
     onOpenAudio: () -> Unit,
     onClose: () -> Unit,
+    onNext: () -> Unit = {},
+    onPrev: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalPlay8Palette.current
+    var dragX by remember { mutableStateOf(0f) }
+    var dragY by remember { mutableStateOf(0f) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -468,6 +473,25 @@ fun MiniNowPlayingBar(
             .clip(RoundedCornerShape(16.dp))
             .background(palette.surface30.copy(alpha = 0.97f))
             .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .pointerInput(onOpenAudio, onNext, onPrev) {
+                detectDragGestures(
+                    onDragStart = { dragX = 0f; dragY = 0f },
+                    onDrag = { change, drag ->
+                        change.consume()
+                        dragX += drag.x
+                        dragY += drag.y
+                    },
+                    onDragEnd = {
+                        when {
+                            dragY < -55f && kotlin.math.abs(dragY) > kotlin.math.abs(dragX) -> onOpenAudio()
+                            dragX < -75f -> onNext()
+                            dragX > 75f -> onPrev()
+                        }
+                        dragX = 0f; dragY = 0f
+                    },
+                    onDragCancel = { dragX = 0f; dragY = 0f }
+                )
+            }
             .clickable { onOpenAudio() }
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
@@ -640,6 +664,9 @@ fun SmartReminderDialog(
 ) {
     val palette = LocalPlay8Palette.current
     val context = LocalContext.current
+    val notificationsEnabled = remember {
+        runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(true)
+    }
     var title by remember { mutableStateOf(initialTitle) }
     var note by remember { mutableStateOf("") }
     var isAlarm by remember { mutableStateOf(true) }
@@ -671,6 +698,14 @@ fun SmartReminderDialog(
         title = { Text("Set Alarm / Reminder", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!notificationsEnabled) {
+                    Text(
+                        "Notifications are disabled for Play8 — enable them in phone Settings so alarms can ring.",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 

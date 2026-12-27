@@ -9,6 +9,12 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import android.os.BatteryManager
+import android.content.res.Configuration
 import android.view.LayoutInflater
 import android.view.TextureView
 import android.view.View
@@ -38,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -47,6 +54,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -73,9 +81,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +95,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,6 +123,7 @@ import com.play8.videoplayer.ui.theme.Play8TextSecondary
 import com.play8.videoplayer.ui.viewmodel.Play8ViewModel
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -125,6 +137,7 @@ fun PlayerScreen(
     val palette = LocalPlay8Palette.current
     val context = LocalContext.current
     val activity = context as? Activity
+    val density = LocalDensity.current
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
 
@@ -156,23 +169,68 @@ fun PlayerScreen(
     var showSpeedBar by remember { mutableStateOf(false) }
     var showQueueDrawer by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
-    var aspectMode by remember { mutableStateOf(AspectRatioMode.FIT) }
+    val playerPrefs = remember { context.getSharedPreferences("play8_player_ui", Context.MODE_PRIVATE) }
+    var aspectMode by remember {
+        mutableStateOf(
+            runCatching {
+                AspectRatioMode.valueOf(playerPrefs.getString("aspect_mode", AspectRatioMode.FIT.name) ?: AspectRatioMode.FIT.name)
+            }.getOrDefault(AspectRatioMode.FIT)
+        )
+    }
     var sleepDialog by remember { mutableStateOf(false) }
     var boostDialog by remember { mutableStateOf(false) }
     var subSyncDialog by remember { mutableStateOf(false) }
     var bookmarkDialog by remember { mutableStateOf(false) }
+    var showRemainingTime by remember { mutableStateOf(false) }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPosMs by remember { mutableLongStateOf(0L) }
+    var scrubDeltaMs by remember { mutableLongStateOf(0L) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
+    // Real system brightness initialization so first left swipe never jumps
+    val initialBrightness = remember {
+        runCatching {
+            val winB = activity?.window?.attributes?.screenBrightness ?: -1f
+            if (winB in 0.05f..1.0f) winB
+            else (Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f).coerceIn(0.05f, 1.0f)
+        }.getOrDefault(0.5f)
+    }
+    var brightness by remember { mutableFloatStateOf(initialBrightness) }
+    var volumeFraction by remember {
+        mutableFloatStateOf((audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume).coerceIn(0f, 1f))
+    }
+
+    // Dedicated gesture overlay states
+    var activeDragMode by remember { mutableIntStateOf(0) } // 0=none, 1=seek, 2=brightness, 3=volume
     var hudIcon by remember { mutableStateOf<ImageVector?>(null) }
     var hudText by remember { mutableStateOf<String?>(null) }
     var hudStamp by remember { mutableLongStateOf(0L) }
-    var brightness by remember { mutableFloatStateOf(0.55f) }
-    var isDragging by remember { mutableStateOf(false) }
 
-    fun flashHud(icon: ImageVector, text: String) {
-        showControls = false
+    // Double-tap ripple & accumulating skip counter
+    var doubleTapSide by remember { mutableIntStateOf(0) } // -1=left, 1=right, 0=none
+    var doubleTapAccumSec by remember { mutableIntStateOf(0) }
+    var doubleTapStamp by remember { mutableLongStateOf(0L) }
+
+    // Long-press 2x speed temp restore state
+    var speedBeforeHold by remember { mutableFloatStateOf(1.0f) }
+    var isHolding2x by remember { mutableStateOf(false) }
+
+    // Live-updated states for pointerInput closures (fixes stale positionMs/brightness/isPlaying!)
+    val safeDur = durationMs.coerceAtLeast(1L)
+    val livePosMs by rememberUpdatedState(positionMs)
+    val liveSafeDur by rememberUpdatedState(safeDur)
+    val liveIsPlaying by rememberUpdatedState(isPlaying)
+    val liveBrightness by rememberUpdatedState(brightness)
+    val liveSpeed by rememberUpdatedState(playbackSpeed)
+    val liveSkipSec by rememberUpdatedState(doubleTapSkipSec)
+    val liveSeekSens by rememberUpdatedState(seekSens)
+    val liveVolSens by rememberUpdatedState(volSens)
+    val liveBrightSens by rememberUpdatedState(brightSens)
+    val liveLocked by rememberUpdatedState(isLocked)
+
+    val edgeDeadZonePx = with(density) { 26.dp.toPx() }
+
+    fun flashToast(icon: ImageVector, text: String) {
         hudIcon = icon
         hudText = text
         hudStamp = System.currentTimeMillis()
@@ -197,6 +255,9 @@ fun PlayerScreen(
             ctrl.hide(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
+            if (isHolding2x) {
+                viewModel.setPlaybackSpeed(speedBeforeHold)
+            }
             activity?.let { act ->
                 WindowCompat.getInsetsController(act.window, act.window.decorView).show(WindowInsetsCompat.Type.systemBars())
                 act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -204,18 +265,29 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(showControls, isPlaying, isScrubbing, showSpeedBar, showQueueDrawer, showMoreMenu) {
-        if (showControls && isPlaying && !isScrubbing && !showSpeedBar && !showQueueDrawer && !showMoreMenu) {
-            delay(3600L)
+    val anyOverlayOpen = showSpeedBar || showQueueDrawer || showMoreMenu ||
+        sleepDialog || boostDialog || subSyncDialog || bookmarkDialog || isScrubbing || activeDragMode != 0
+
+    LaunchedEffect(showControls, isPlaying, anyOverlayOpen) {
+        if (showControls && isPlaying && !anyOverlayOpen) {
+            delay(3800L)
             showControls = false
         }
     }
 
-    LaunchedEffect(hudStamp, isDragging) {
-        if (hudText != null && !isDragging) {
-            delay(950L)
+    LaunchedEffect(hudStamp, isHolding2x) {
+        if (hudText != null && !isHolding2x) {
+            delay(900L)
             hudText = null
             hudIcon = null
+        }
+    }
+
+    LaunchedEffect(doubleTapStamp) {
+        if (doubleTapSide != 0) {
+            delay(750L)
+            doubleTapSide = 0
+            doubleTapAccumSec = 0
         }
     }
 
@@ -227,7 +299,6 @@ fun PlayerScreen(
     }
 
     val displayPos = if (isScrubbing) scrubPosMs else positionMs
-    val safeDur = durationMs.coerceAtLeast(1L)
     val videoBookmarks = remember(allBookmarks, currentVideo?.uriString) {
         allBookmarks.filter { it.videoUri == currentVideo?.uriString }
     }
@@ -268,103 +339,148 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
+        // Gesture layer (uses rememberUpdatedState so closures NEVER read stale values!)
         if (!isInPipMode) {
-            val skipMs = doubleTapSkipSec * 1000L
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(isLocked, doubleTapSkipSec) {
+                    .pointerInput(Unit) {
                         detectTapGestures(
+                            onPress = {
+                                tryAwaitRelease()
+                                if (isHolding2x) {
+                                    isHolding2x = false
+                                    viewModel.setPlaybackSpeed(speedBeforeHold)
+                                    hudText = null
+                                    hudIcon = null
+                                }
+                            },
                             onTap = {
                                 if (showQueueDrawer) showQueueDrawer = false
                                 else showControls = !showControls
                             },
                             onDoubleTap = { offset ->
-                                if (isLocked) return@detectTapGestures
+                                if (liveLocked) return@detectTapGestures
                                 val w = size.width.toFloat().coerceAtLeast(1f)
+                                val sec = liveSkipSec
+                                val skipMs = sec * 1000L
+                                val now = System.currentTimeMillis()
                                 when {
                                     offset.x < w * 0.35f -> {
-                                        viewModel.skipBy(-skipMs)
-                                        flashHud(Play8Icons.FastRewind, "-${doubleTapSkipSec}s • ${formatDuration((positionMs - skipMs).coerceAtLeast(0L))}")
+                                        val isRepeat = doubleTapSide == -1 && (now - doubleTapStamp) < 750L
+                                        doubleTapAccumSec = if (isRepeat) doubleTapAccumSec + sec else sec
+                                        doubleTapSide = -1
+                                        doubleTapStamp = now
+                                        val target = (livePosMs - skipMs).coerceAtLeast(0L)
+                                        viewModel.seekTo(target)
                                     }
                                     offset.x > w * 0.65f -> {
-                                        viewModel.skipBy(skipMs)
-                                        flashHud(Play8Icons.FastForward, "+${doubleTapSkipSec}s • ${formatDuration(positionMs + skipMs)}")
+                                        val isRepeat = doubleTapSide == 1 && (now - doubleTapStamp) < 750L
+                                        doubleTapAccumSec = if (isRepeat) doubleTapAccumSec + sec else sec
+                                        doubleTapSide = 1
+                                        doubleTapStamp = now
+                                        val target = (livePosMs + skipMs).coerceAtMost(liveSafeDur)
+                                        viewModel.seekTo(target)
                                     }
                                     else -> {
+                                        val wasPlaying = liveIsPlaying
                                         viewModel.togglePlayPause()
-                                        flashHud(if (isPlaying) Play8Icons.Pause else Icons.Default.PlayArrow, if (isPlaying) "Paused" else "Playing")
+                                        flashToast(
+                                            if (wasPlaying) Play8Icons.Pause else Icons.Default.PlayArrow,
+                                            if (wasPlaying) "Paused" else "Playing"
+                                        )
                                     }
                                 }
                             },
                             onLongPress = {
-                                if (isLocked) return@detectTapGestures
-                                viewModel.setPlaybackSpeed(2.0f)
-                                flashHud(Play8Icons.FastForward, "2.0× Speed")
+                                if (liveLocked) return@detectTapGestures
+                                if (!isHolding2x) {
+                                    speedBeforeHold = liveSpeed
+                                    isHolding2x = true
+                                    viewModel.setPlaybackSpeed(2.0f)
+                                    flashToast(Play8Icons.FastForward, "2.0× Speed (hold)")
+                                }
                             }
                         )
                     }
-                    .pointerInput(isLocked, seekSens, volSens, brightSens) {
-                        if (isLocked) return@pointerInput
+                    .pointerInput(edgeDeadZonePx) {
                         var mode = 0
+                        var ignoredEdge = false
                         var dragStartPos = 0L
                         var startX = 0f
                         var totalDx = 0f
                         var totalDy = 0f
-                        var startVol = 0f
-                        var startBright = 0f
+                        var startVolFrac = 0f
+                        var startBright = 0.5f
+                        var currentScrubTarget = 0L
                         detectDragGestures(
                             onDragStart = { start ->
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                ignoredEdge = liveLocked ||
+                                    start.x < edgeDeadZonePx ||
+                                    start.x > (w - edgeDeadZonePx) ||
+                                    start.y < edgeDeadZonePx ||
+                                    start.y > (h - edgeDeadZonePx)
                                 mode = 0
                                 startX = start.x
                                 totalDx = 0f
                                 totalDy = 0f
-                                dragStartPos = positionMs
-                                startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
-                                startBright = brightness
-                                isDragging = true
+                                dragStartPos = livePosMs
+                                currentScrubTarget = livePosMs
+                                startVolFrac = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
+                                startBright = liveBrightness
                             },
                             onDrag = { change, drag ->
+                                if (ignoredEdge) return@detectDragGestures
                                 change.consume()
                                 totalDx += drag.x
                                 totalDy += drag.y
-                                if (mode == 0 && (abs(totalDx) > 18f || abs(totalDy) > 18f)) {
+                                val slop = 16f
+                                if (mode == 0 && (abs(totalDx) > slop || abs(totalDy) > slop)) {
                                     mode = if (abs(totalDx) > abs(totalDy)) 1
                                     else if (startX < size.width / 2f) 2 else 3
-                                    showControls = false
+                                    activeDragMode = mode
                                 }
                                 when (mode) {
                                     1 -> {
-                                        val deltaMs = (totalDx / size.width.coerceAtLeast(1)) * 90_000f * seekSens
-                                        val target = (dragStartPos + deltaMs.toLong()).coerceIn(0L, safeDur)
+                                        val dur = liveSafeDur
+                                        // Adaptive seek span: 25% of duration, clamped 30s..180s
+                                        val seekSpanMs = (dur * 0.25f).coerceIn(30_000f, 180_000f)
+                                        val deltaMs = (totalDx / size.width.coerceAtLeast(1)) * seekSpanMs * liveSeekSens
+                                        val target = (dragStartPos + deltaMs.toLong()).coerceIn(0L, dur)
+                                        currentScrubTarget = target
                                         scrubPosMs = target
+                                        scrubDeltaMs = target - dragStartPos
                                         isScrubbing = true
-                                        flashHud(if (deltaMs >= 0) Play8Icons.FastForward else Play8Icons.FastRewind, "${formatDuration(target)} / ${formatDuration(safeDur)}")
                                     }
                                     2 -> {
-                                        val next = (startBright - (totalDy / size.height.coerceAtLeast(1)) * brightSens).coerceIn(0.05f, 1.0f)
+                                        val next = (startBright - (totalDy / size.height.coerceAtLeast(1)) * liveBrightSens).coerceIn(0.05f, 1.0f)
                                         brightness = next
                                         activity?.window?.attributes = activity?.window?.attributes?.apply { screenBrightness = next }
-                                        flashHud(Play8Icons.Brightness, "Bright ${(next * 100).toInt()}%")
                                     }
                                     3 -> {
-                                        val nextVol = (startVol - (totalDy / size.height.coerceAtLeast(1)) * maxVolume * volSens).coerceIn(0f, maxVolume.toFloat())
-                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol.toInt(), 0)
-                                        flashHud(Play8Icons.Volume, "Vol ${((nextVol / maxVolume) * 100).toInt()}%")
+                                        val nextFrac = (startVolFrac - (totalDy / size.height.coerceAtLeast(1)) * liveVolSens).coerceIn(0f, 1f)
+                                        volumeFraction = nextFrac
+                                        val targetStep = (nextFrac * maxVolume).roundToInt().coerceIn(0, maxVolume)
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
                                     }
                                 }
                             },
                             onDragEnd = {
                                 if (mode == 1 && isScrubbing) {
-                                    viewModel.seekTo(scrubPosMs)
-                                    isScrubbing = false
+                                    viewModel.seekTo(currentScrubTarget)
                                 }
-                                isDragging = false
+                                isScrubbing = false
+                                activeDragMode = 0
                                 mode = 0
                             },
                             onDragCancel = {
+                                if (mode == 1 && isScrubbing) {
+                                    viewModel.seekTo(currentScrubTarget)
+                                }
                                 isScrubbing = false
-                                isDragging = false
+                                activeDragMode = 0
                                 mode = 0
                             }
                         )
@@ -372,54 +488,170 @@ fun PlayerScreen(
             )
         }
 
-        // Snug Centered Gesture HUD Pill
+        // Double-Tap Edge Arc Ripple + Accumulating Skip Counter (Left / Right)
         AnimatedVisibility(
-            visible = !isInPipMode && hudText != null,
+            visible = !isInPipMode && doubleTapSide == -1,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight().width(140.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(topEnd = 120.dp, bottomEnd = 120.dp))
+                    .background(Color.White.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Play8Icons.FastRewind, contentDescription = null, tint = palette.accent, modifier = Modifier.size(30.dp))
+                    Text("-${doubleTapAccumSec}s", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = !isInPipMode && doubleTapSide == 1,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(140.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(topStart = 120.dp, bottomStart = 120.dp))
+                    .background(Color.White.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Play8Icons.FastForward, contentDescription = null, tint = palette.accent, modifier = Modifier.size(30.dp))
+                    Text("+${doubleTapAccumSec}s", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+
+        // Left-side Vertical Brightness Slider Bar
+        AnimatedVisibility(
+            visible = !isInPipMode && activeDragMode == 2,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp)
+        ) {
+            VerticalGestureBar(
+                icon = Play8Icons.Brightness,
+                fraction = brightness,
+                label = "${(brightness * 100).roundToInt()}%",
+                accent = palette.accent
+            )
+        }
+
+        // Right-side Vertical Volume Slider Bar
+        AnimatedVisibility(
+            visible = !isInPipMode && activeDragMode == 3,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)
+        ) {
+            VerticalGestureBar(
+                icon = Play8Icons.Volume,
+                fraction = volumeFraction,
+                label = "${(volumeFraction * 100).roundToInt()}%",
+                accent = palette.accent
+            )
+        }
+
+        // Center Seek Preview Card (during horizontal swipe-seek)
+        AnimatedVisibility(
+            visible = !isInPipMode && activeDragMode == 1,
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center)
+        ) {
+            val deltaSign = if (scrubDeltaMs >= 0L) "+" else "-"
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(210.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = 0.84f))
+                    .border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(
+                        if (scrubDeltaMs >= 0L) Play8Icons.FastForward else Play8Icons.FastRewind,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        "${formatDuration(scrubPosMs)} / ${formatDuration(safeDur)}",
+                        color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "$deltaSign${formatDuration(abs(scrubDeltaMs))}",
+                    color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.22f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((scrubPosMs.toFloat() / safeDur).coerceIn(0f, 1f))
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(palette.accent)
+                    )
+                }
+            }
+        }
+
+        // Compact Status Toast Pill (Play/Pause, 2x Hold, Aspect Ratio ONLY)
+        AnimatedVisibility(
+            visible = !isInPipMode && activeDragMode == 0 && hudText != null,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(top = 60.dp)
         ) {
             Row(
                 modifier = Modifier
                     .wrapContentWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.Black.copy(alpha = 0.80f))
-                    .border(1.dp, palette.accent.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                hudIcon?.let { Icon(it, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp)) }
-                Text(hudText ?: "", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                hudIcon?.let { Icon(it, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp)) }
+                Text(hudText ?: "", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
 
+        // Easy-to-hit Lock Screen Unlock Button
         if (isLocked && showControls && !isInPipMode) {
             GlassCircleButton(
                 icon = Icons.Default.Lock,
                 contentDescription = "Unlock",
                 active = true,
-                size = 52.dp,
+                size = 54.dp,
                 iconSize = 24.dp,
                 modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp)
             ) { isLocked = false }
         }
 
-        // Clean v5 Overlay: Top Bar with ⋮ Menu + Single Bottom Control Row!
+        // Clean Top & Bottom Controls Overlay with Gradient Scrims
         AnimatedVisibility(
-            visible = !isInPipMode && !isLocked && showControls && hudText == null,
+            visible = !isInPipMode && !isLocked && showControls,
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                // Top Bar
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.86f), Color.Transparent)))
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Black.copy(alpha = 0.35f), Color.Transparent)))
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     GlassCircleButton(icon = Icons.Default.ArrowBack, contentDescription = "Minimize", size = 38.dp) {
                         onMinimizeToPopup()
@@ -429,6 +661,39 @@ fun PlayerScreen(
                         color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                     )
+                    // Landscape clock & battery readout (subtle & crisp)
+                    val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    if (isLandscape) {
+                        val clockText = remember(positionMs / 30_000L) {
+                            SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+                        }
+                        val batteryPct = remember(positionMs / 30_000L) {
+                            runCatching {
+                                val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                                bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                            }.getOrDefault(-1)
+                        }
+                        Text(
+                            if (batteryPct in 0..100) "$clockText • $batteryPct%" else clockText,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(end = 2.dp)
+                        )
+                    }
+                    // Live active feature badges
+                    if (playbackSpeed != 1.0f) {
+                        StatusChip("${String.format("%.1f", playbackSpeed)}×", palette.accent) { showSpeedBar = !showSpeedBar }
+                    }
+                    if (audioBoostPercent > 100) {
+                        StatusChip("${audioBoostPercent}%", palette.accent) { boostDialog = true }
+                    }
+                    if (abStart != null) {
+                        StatusChip(if (abEnd != null) "A–B" else "A…", palette.accent) { viewModel.toggleAbPoint() }
+                    }
+                    if (sleepMin > 0) {
+                        StatusChip("${sleepMin}m", palette.accent) { sleepDialog = true }
+                    }
                     GlassCircleButton(icon = Play8Icons.Subtitles, contentDescription = "Subtitles", size = 36.dp) {
                         subtitlePicker.launch(arrayOf("*/*"))
                     }
@@ -506,12 +771,13 @@ fun PlayerScreen(
                     }
                 }
 
-                // Bottom Bar — STRICTLY 1 clean row below the timeline!
+                // Bottom Bar — Gradient scrim + thicker scrubber + 1 clean control row
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.90f))))
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.92f))))
+                        .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     if (showSpeedBar) {
@@ -539,20 +805,36 @@ fun PlayerScreen(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text(formatDuration(displayPos), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(formatDuration(displayPos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Slider(
                             value = (displayPos.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f),
                             onValueChange = { isScrubbing = true; scrubPosMs = (it * safeDur).toLong() },
                             onValueChangeFinished = { viewModel.seekTo(scrubPosMs); isScrubbing = false },
-                            colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent, inactiveTrackColor = Color.White.copy(alpha = 0.25f)),
-                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                            colors = SliderDefaults.colors(
+                                thumbColor = palette.accent,
+                                activeTrackColor = palette.accent,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                            ),
+                            modifier = Modifier.weight(1f).height(if (isScrubbing) 36.dp else 30.dp).padding(horizontal = 8.dp)
                         )
-                        Text(formatDuration(safeDur), color = Play8TextSecondary, fontSize = 11.sp)
+                        // Tap to toggle total duration vs remaining time
+                        val rightLabel = if (showRemainingTime) {
+                            "-${formatDuration((safeDur - displayPos).coerceAtLeast(0L))}"
+                        } else {
+                            formatDuration(safeDur)
+                        }
+                        Text(
+                            rightLabel,
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable { showRemainingTime = !showRemainingTime }.padding(horizontal = 2.dp, vertical = 4.dp)
+                        )
                     }
 
-                    // SINGLE Clean Control Row!
+                    // SINGLE Clean Control Row
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -579,8 +861,10 @@ fun PlayerScreen(
                                 iconSize = 19.dp
                             ) {
                                 val vals = AspectRatioMode.entries
-                                aspectMode = vals[(vals.indexOf(aspectMode) + 1) % vals.size]
-                                flashHud(Play8Icons.AspectRatio, aspectMode.label)
+                                val nextMode = vals[(vals.indexOf(aspectMode) + 1) % vals.size]
+                                aspectMode = nextMode
+                                playerPrefs.edit().putString("aspect_mode", nextMode.name).apply()
+                                flashToast(Play8Icons.AspectRatio, aspectMode.label)
                             }
                             GlassCircleButton(
                                 icon = Play8Icons.PiP,
@@ -796,6 +1080,57 @@ fun PlayerScreen(
             },
             confirmButton = { TextButton(onClick = { bookmarkDialog = false }) { Text("Close", color = palette.accent) } }
         )
+    }
+}
+
+@Composable
+private fun VerticalGestureBar(
+    icon: ImageVector,
+    fraction: Float,
+    label: String,
+    accent: Color
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = 0.78f))
+            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        Box(
+            modifier = Modifier
+                .width(6.dp)
+                .height(110.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.22f)),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(fraction.coerceIn(0f, 1f))
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+        }
+        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun StatusChip(label: String, accent: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(accent.copy(alpha = 0.22f))
+            .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+    ) {
+        Text(label, color = accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 

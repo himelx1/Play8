@@ -11,6 +11,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
@@ -172,6 +174,14 @@ fun AudioPlayerScreen(
         animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
         label = "phase"
     )
+    val vizIntensity by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = tween(360),
+        label = "vizIntensity"
+    )
+    val queue by viewModel.queue.collectAsState()
+    val currentIndex by viewModel.currentIndex.collectAsState()
+    val nextTrack = queue.getOrNull(currentIndex + 1)
 
     val activeLyricIndex = remember(lyrics, displayPos) {
         if (lyrics.isEmpty()) -1 else lyrics.indexOfLast { it.timestampMs <= displayPos }.coerceAtLeast(0)
@@ -179,7 +189,7 @@ fun AudioPlayerScreen(
     val lyricListState = rememberLazyListState()
     LaunchedEffect(activeLyricIndex, showLyrics) {
         if (showLyrics && activeLyricIndex >= 0) {
-            runCatching { lyricListState.animateScrollToItem((activeLyricIndex - 2).coerceAtLeast(0)) }
+            runCatching { lyricListState.animateScrollToItem(activeLyricIndex) }
         }
     }
 
@@ -241,6 +251,7 @@ fun AudioPlayerScreen(
                     } else {
                         LazyColumn(
                             state = lyricListState,
+                            contentPadding = PaddingValues(vertical = 110.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxSize()
@@ -278,10 +289,9 @@ fun AudioPlayerScreen(
                             val bars = 48
                             for (i in 0 until bars) {
                                 val angle = (2.0 * PI * i / bars).toFloat()
-                                val amp = if (isPlaying) {
-                                    (sin(phase * 2f + i * 0.55f) * 0.5f + 0.5f) * 26f +
-                                        (sin(phase * 3f - i * 0.35f) * 0.5f + 0.5f) * 14f
-                                } else 5f
+                                val wave = (sin(phase * 2f + i * 0.55f) * 0.5f + 0.5f) * 26f +
+                                    (sin(phase * 3f - i * 0.35f) * 0.5f + 0.5f) * 14f
+                                val amp = 5f + wave * vizIntensity
                                 val x1 = cx + cos(angle) * baseRadius
                                 val y1 = cy + sin(angle) * baseRadius
                                 val x2 = cx + cos(angle) * (baseRadius + amp)
@@ -315,6 +325,17 @@ fun AudioPlayerScreen(
             }
 
             Spacer(Modifier.weight(1f))
+
+            if (nextTrack != null) {
+                Text(
+                    "Up Next: ${nextTrack.title}",
+                    color = Play8TextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 8.dp, start = 12.dp, end = 12.dp)
+                )
+            }
 
             // Compact Badge Row: Speed/Pitch Memory, Crossfade, Preset
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

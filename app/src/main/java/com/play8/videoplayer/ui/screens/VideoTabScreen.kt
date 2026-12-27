@@ -164,6 +164,8 @@ fun VideoTabScreen(
     if (ptrState.isRefreshing) {
         LaunchedEffect(true) {
             viewModel.refreshMedia()
+            kotlinx.coroutines.delay(4500L)
+            if (ptrState.isRefreshing) ptrState.endRefresh()
         }
     }
     LaunchedEffect(isScanning) {
@@ -174,6 +176,14 @@ fun VideoTabScreen(
 
     // Long-press multi-select state
     var selectedUris by remember { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(videos) {
+        if (selectedUris.isNotEmpty()) {
+            val valid = videos.map { it.uriString }.toSet()
+            selectedUris = selectedUris.intersect(valid)
+        }
+    }
+    var deletePlaylistTarget by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var confirmBulkDelete by remember { mutableStateOf(false) }
     val inSelectMode = selectedUris.isNotEmpty()
     val favUris = remember(favorites) { favorites.map { it.uriString }.toSet() }
 
@@ -230,9 +240,7 @@ fun VideoTabScreen(
                         }
                     }
                     GlassCircleButton(Icons.Default.Delete, "Delete", size = 34.dp, iconSize = 17.dp) {
-                        val toDelete = videos.filter { it.uriString in selectedUris }
-                        viewModel.requestDeleteVideos(toDelete)
-                        selectedUris = emptySet()
+                        confirmBulkDelete = true
                     }
                 }
             } else {
@@ -385,6 +393,14 @@ fun VideoTabScreen(
                     if (isScanning && videos.isEmpty()) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             repeat(5) { VideoSkeletonRow() }
+                        }
+                    } else if (videos.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Play8Icons.VideoTab, null, tint = palette.accent.copy(alpha = 0.7f), modifier = Modifier.size(44.dp))
+                                Text("No videos found", color = Play8TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text("Pull down to refresh or check your search filter.", color = Play8TextSecondary, fontSize = 12.sp)
+                            }
                         }
                     } else if (isVideoGrid) {
                         LazyVerticalGrid(
@@ -638,7 +654,7 @@ fun VideoTabScreen(
                                                         onDismiss = { pMenu = false },
                                                         onRename = { editPlaylistTarget = p },
                                                         onChangeCover = { coverPlaylistId = p.id; coverPicker.launch(arrayOf("image/*")) },
-                                                        onDelete = { viewModel.deletePlaylist(p) }
+                                                        onDelete = { deletePlaylistTarget = p }
                                                     )
                                                 }
                                             }
@@ -738,7 +754,7 @@ fun VideoTabScreen(
                                                     onDismiss = { pMenu = false },
                                                     onRename = { editPlaylistTarget = p },
                                                     onChangeCover = { coverPlaylistId = p.id; coverPicker.launch(arrayOf("image/*")) },
-                                                    onDelete = { viewModel.deletePlaylist(p) }
+                                                    onDelete = { deletePlaylistTarget = p }
                                                 )
                                             }
                                         }
@@ -839,6 +855,44 @@ fun VideoTabScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { addToPlaylistTarget = null }) { Text("Close", color = palette.accent) } }
+        )
+    }
+
+    if (confirmBulkDelete) {
+        val count = selectedUris.size
+        AlertDialog(
+            onDismissRequest = { confirmBulkDelete = false },
+            containerColor = palette.surface30,
+            title = { Text("Delete $count video${if (count == 1) "" else "s"}?", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text("This will ask Android to permanently remove the selected item${if (count == 1) "" else "s"} from your device.", color = Play8TextSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val toDelete = videos.filter { it.uriString in selectedUris }
+                    viewModel.requestDeleteVideos(toDelete)
+                    selectedUris = emptySet()
+                    confirmBulkDelete = false
+                }) { Text("Delete", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBulkDelete = false }) { Text("Cancel", color = Play8TextSecondary) }
+            }
+        )
+    }
+
+    deletePlaylistTarget?.let { p ->
+        AlertDialog(
+            onDismissRequest = { deletePlaylistTarget = null },
+            containerColor = palette.surface30,
+            title = { Text("Delete Playlist?", color = Play8TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text("Remove \"${p.name}\"? Your videos will NOT be deleted from your phone.", color = Play8TextSecondary) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.deletePlaylist(p); deletePlaylistTarget = null }) {
+                    Text("Delete", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletePlaylistTarget = null }) { Text("Cancel", color = Play8TextSecondary) }
+            }
         )
     }
 
