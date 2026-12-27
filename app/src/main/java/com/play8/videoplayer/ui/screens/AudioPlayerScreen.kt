@@ -179,8 +179,6 @@ fun AudioPlayerScreen(
         animationSpec = tween(360),
         label = "vizIntensity"
     )
-    val queue by viewModel.queue.collectAsState()
-    val currentIndex by viewModel.currentIndex.collectAsState()
     val nextTrack = queue.getOrNull(currentIndex + 1)
 
     val activeLyricIndex = remember(lyrics, displayPos) {

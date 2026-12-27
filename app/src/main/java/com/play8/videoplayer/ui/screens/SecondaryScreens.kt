@@ -615,6 +615,7 @@ fun PlaylistDetailScreen(playlistId: Long, name: String, viewModel: Play8ViewMod
             }
         }
     }
+    }
 }
 
 @Composable
@@ -666,7 +667,6 @@ fun AudioPlaylistDetailScreen(playlistId: Long, name: String, viewModel: Play8Vi
             }
         }
     }
-        }
 }
 
 @Composable
