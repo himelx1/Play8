@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    name: Build Play8 v6 Optimized APK
+    name: Build Play8 v7 Optimized APK
     runs-on: ubuntu-latest
 
     steps:
@@ -33,9 +33,9 @@ jobs:
       - name: Show APK size
         run: ls -lh app/build/outputs/apk/release/app-release.apk
 
-      - name: Upload Play8 v6 APK
+      - name: Upload Play8 v7 APK
         uses: actions/upload-artifact@v4
         with:
-          name: Play8-v6-apk
+          name: Play8-v7-apk
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
